@@ -5,40 +5,49 @@ import { env } from '../../config/env.js';
 import { Integration, type IntegrationAccount, type OAuthTokens } from '../../lib/Integration.js';
 import { codedError } from '../../lib/utils.js';
 
-export type MicrosoftCredentials = {
-  clientId: string;
-  tenantId: string;
-  clientSecret: string;
-};
+export default class MicrosoftGraph extends Integration<z.output<typeof MicrosoftGraph.credentials>> {
+  private static readonly meSchema = z.object({
+    id: z.string().min(1),
+    mail: z.string().nullish(),
+    userPrincipalName: z.string().min(1),
+  });
 
-const meSchema = z.object({
-  id: z.string().min(1),
-  mail: z.string().nullish(),
-  userPrincipalName: z.string().min(1),
-});
+  private static readonly notificationSchema = z.object({
+    subscriptionId: z.uuid(),
+    clientState: z.string().length(64),
+    changeType: z.string(),
+    resourceData: z.object({ id: z.string().min(1) }),
+  });
 
-const notificationSchema = z.object({
-  subscriptionId: z.uuid(),
-  clientState: z.string().length(64),
-  changeType: z.string(),
-  resourceData: z.object({ id: z.string().min(1) }),
-});
+  private static readonly notificationBatchSchema = z.object({ value: z.array(z.unknown()) });
+  private static readonly clientStateSchema = z.string().regex(/^[0-9a-f]{64}$/);
+  private static readonly providerDataSchema = z.object({ clientState: MicrosoftGraph.clientStateSchema });
+  private static readonly subscriptionSchema = z.object({
+    id: z.uuid(),
+    expirationDateTime: z.iso.datetime({ offset: true }),
+  });
+  private static readonly tokenErrorSchema = z.object({ error: z.string() });
 
-export function parseNotifications(body: unknown) {
-  const batch = z.object({ value: z.array(z.unknown()) }).safeParse(body);
-  return batch.success ? batch.data.value.flatMap((item) => {
-    const result = notificationSchema.safeParse(item);
-    return result.success ? [result.data] : [];
-  }) : undefined;
-}
+  static parseNotifications(body: unknown) {
+    const batch = MicrosoftGraph.notificationBatchSchema.safeParse(body);
+    return batch.success ? batch.data.value.flatMap((item) => {
+      const result = MicrosoftGraph.notificationSchema.safeParse(item);
+      return result.success ? [result.data] : [];
+    }) : undefined;
+  }
 
-export function matchesClientState(providerData: unknown, received: string) {
-  const result = z.object({ clientState: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(providerData);
-  return result.success && /^[0-9a-f]{64}$/.test(received) &&
-    timingSafeEqual(Buffer.from(result.data.clientState, 'hex'), Buffer.from(received, 'hex'));
-}
+  static matchesClientState(providerData: unknown, received: string) {
+    const result = MicrosoftGraph.providerDataSchema.safeParse(providerData);
+    return result.success && MicrosoftGraph.clientStateSchema.safeParse(received).success &&
+      timingSafeEqual(Buffer.from(result.data.clientState, 'hex'), Buffer.from(received, 'hex'));
+  }
 
-export default class MicrosoftGraph extends Integration<MicrosoftCredentials> {
+  private static readonly credentials = z.object({
+    clientId: z.string().min(1),
+    tenantId: z.string().min(1),
+    clientSecret: z.string().min(1),
+  });
+
   readonly supportsPkce = true;
 
   async createChangeSubscription(
@@ -57,7 +66,7 @@ export default class MicrosoftGraph extends Integration<MicrosoftCredentials> {
       notificationUrl: new URL('/api/webhooks/microsoft_graph', notificationUrl).href,
       clientState,
     }, headers);
-    const parsed = z.object({ id: z.uuid(), expirationDateTime: z.iso.datetime({ offset: true }) }).safeParse(subscription);
+    const parsed = MicrosoftGraph.subscriptionSchema.safeParse(subscription);
     if (!parsed.success) throw codedError('EXTERNAL_SERVICE_FAILED', 'Microsoft Graph returned an invalid subscription.');
     return {
       providerSubscriptionId: parsed.data.id,
@@ -91,11 +100,7 @@ export default class MicrosoftGraph extends Integration<MicrosoftCredentials> {
     }
   }
 
-  protected readonly credentialsSchema: z.ZodType<MicrosoftCredentials> = z.object({
-    clientId: z.string().min(1),
-    tenantId: z.string().min(1),
-    clientSecret: z.string().min(1),
-  });
+  protected readonly credentialsSchema = MicrosoftGraph.credentials;
 
   protected getAuthEndpoint(): string {
     const { tenantId } = this.getCredentials();
@@ -128,7 +133,7 @@ export default class MicrosoftGraph extends Integration<MicrosoftCredentials> {
     });
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const error = z.object({ error: z.string() }).safeParse(body);
+      const error = MicrosoftGraph.tokenErrorSchema.safeParse(body);
       if (error.success && ['invalid_grant', 'interaction_required', 'consent_required', 'login_required'].includes(error.data.error)) {
         throw codedError('OAUTH_REAUTH_REQUIRED', 'Reconnect Microsoft to authorize access again.');
       }
@@ -147,7 +152,7 @@ export default class MicrosoftGraph extends Integration<MicrosoftCredentials> {
       throw codedError('OAUTH_ACCOUNT_LOOKUP_FAILED', `Microsoft Graph /me returned ${response.status}.`);
     }
 
-    const me = meSchema.safeParse(await response.json());
+    const me = MicrosoftGraph.meSchema.safeParse(await response.json());
 
     if (!me.success) {
       throw codedError('OAUTH_ACCOUNT_LOOKUP_FAILED', 'Microsoft Graph /me returned an unexpected response.');

@@ -8,6 +8,7 @@ These instructions apply throughout this repository. Follow the user's current r
 - Favor readable code, straightforward abstractions, and simple CSS. Use flex layouts for ordinary lists and panels; do not add grid or other complexity without a reason.
 - Reuse shared components rather than duplicating their markup and styling.
 - Treat the notes below as established conventions and current behavior, not a reason to expand a small request into unrelated feature work.
+- Do NOT add files to the migrations folder without developer permission, and explaining why
 
 ## Stack and structure
 

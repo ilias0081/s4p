@@ -1,9 +1,7 @@
 import type { Request, Response } from 'express';
 
 import Outlook from '../apps/outlook/outlook.js';
-import {
-  matchesClientState, parseNotifications,
-} from '../integrations/microsoft_graph/microsoft_graph.js';
+import MicrosoftGraph from '../integrations/microsoft_graph/microsoft_graph.js';
 import { logger } from '../lib/logger.js';
 import { handleError } from '../lib/utils.js';
 import { loadApp } from '../services/appService.js';
@@ -19,7 +17,7 @@ export async function microsoftGraphWebhook(request: Request, response: Response
     return;
   }
 
-  const notifications = parseNotifications(request.body);
+  const notifications = MicrosoftGraph.parseNotifications(request.body);
   if (!notifications) {
     response.sendStatus(400);
     return;
@@ -39,7 +37,7 @@ export async function microsoftGraphWebhook(request: Request, response: Response
     for (const notification of notifications) {
       const subscription = subscriptions.get(notification.subscriptionId);
       if (!subscription || notification.changeType !== 'created' ||
-        !matchesClientState(subscription.provider_data, notification.clientState)) continue;
+        !MicrosoftGraph.matchesClientState(subscription.provider_data, notification.clientState)) continue;
 
       const key = JSON.stringify([notification.subscriptionId, notification.resourceData.id]);
       if (recentDeliveries.has(key)) continue;

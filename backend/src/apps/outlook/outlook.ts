@@ -4,28 +4,24 @@ import MicrosoftGraph from '../../integrations/microsoft_graph/microsoft_graph.j
 import { App, defineAppMethod } from '../../lib/App.js';
 import { codedError } from '../../lib/utils.js';
 
-// Fetch the newest inbox email once when this method is executed.
-export const newEmailInInboxInputSchema = z.strictObject({});
-
-const inboxResponseSchema = z.object({
-  value: z.array(z.object({ id: z.string() }).passthrough()),
-});
-
-const immutableIdHeaders = { Prefer: 'IdType="ImmutableId"' };
-
-export const sendEmailInputSchema = z.strictObject({
-  recipients: z.array(z.email()).min(1).describe('Email addresses to send the message to.'),
-  cc: z.array(z.email()).default([]).describe('Email addresses to copy.'),
-  bcc: z.array(z.email()).default([]).describe('Email addresses to blind copy.'),
-  subject: z.string().min(1).describe('The email subject.'),
-  body: z.string().min(1).describe('The email body.').meta({ multiline: true }),
-  saveToSentItems: z.boolean().default(true),
-});
-
-export type NewEmailInInboxInput = z.output<typeof newEmailInInboxInputSchema>;
-export type SendEmailInput = z.output<typeof sendEmailInputSchema>;
-
 export default class Outlook extends App {
+  static readonly newEmailInInboxInputSchema = z.strictObject({});
+
+  private static readonly inboxResponseSchema = z.object({
+    value: z.array(z.object({ id: z.string() }).passthrough()),
+  });
+
+  private static readonly immutableIdHeaders = { Prefer: 'IdType="ImmutableId"' };
+
+  static readonly sendEmailInputSchema = z.strictObject({
+    recipients: z.array(z.email()).min(1).describe('Email addresses to send the message to.'),
+    cc: z.array(z.email()).default([]).describe('Email addresses to copy.'),
+    bcc: z.array(z.email()).default([]).describe('Email addresses to blind copy.'),
+    subject: z.string().min(1).describe('The email subject.'),
+    body: z.string().min(1).describe('The email body.').meta({ multiline: true }),
+    saveToSentItems: z.boolean().default(true),
+  });
+
   constructor(private readonly graph: MicrosoftGraph) {
     super(graph);
   }
@@ -37,7 +33,7 @@ export default class Outlook extends App {
       description: 'Start the workflow when a new email arrives in the inbox.',
       readonly: true,
       types: ['trigger'],
-      inputSchema: newEmailInInboxInputSchema,
+      inputSchema: Outlook.newEmailInInboxInputSchema,
       handler: (input) => this.newEmailInInbox(input),
       subscribe: (userId) => this.subscribeToInbox(userId),
     }),
@@ -47,7 +43,7 @@ export default class Outlook extends App {
       description: 'Send an email from the connected Outlook account.',
       readonly: false,
       types: ['action_in_app'],
-      inputSchema: sendEmailInputSchema,
+      inputSchema: Outlook.sendEmailInputSchema,
       handler: (input) => this.sendEmail(input),
     }),
   ];
@@ -57,15 +53,15 @@ export default class Outlook extends App {
       resource: "/me/mailfolders('inbox')/messages",
       changeType: 'created',
       expirationDateTime: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
-    }, immutableIdHeaders);
+    }, Outlook.immutableIdHeaders);
   }
 
   async getInboxNotificationMessage(userId: string, messageId: string) {
     const accessToken = await this.graph.getAccessToken(userId);
-    return this.graph.requestJson(`me/messages/${encodeURIComponent(messageId)}`, accessToken, undefined, immutableIdHeaders);
+    return this.graph.requestJson(`me/messages/${encodeURIComponent(messageId)}`, accessToken, undefined, Outlook.immutableIdHeaders);
   }
 
-  protected async newEmailInInbox(_input: NewEmailInInboxInput) {
+  protected async newEmailInInbox(_input: z.output<typeof Outlook.newEmailInInboxInputSchema>) {
     const accessToken = await this.integration.getAccessToken(this.appExecutionContext.userId);
     const url = new URL('https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages');
     url.searchParams.set('$top', '1');
@@ -80,7 +76,7 @@ export default class Outlook extends App {
         throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph inbox request returned ${response.status}.`);
       }
 
-      const inbox = inboxResponseSchema.parse(await response.json());
+      const inbox = Outlook.inboxResponseSchema.parse(await response.json());
       return inbox.value[0] ?? null;
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {
@@ -91,7 +87,7 @@ export default class Outlook extends App {
     }
   }
 
-  protected async sendEmail(input: SendEmailInput) {
+  protected async sendEmail(input: z.output<typeof Outlook.sendEmailInputSchema>) {
     const accessToken = await this.integration.getAccessToken(this.appExecutionContext.userId);
     const toRecipient = (address: string) => ({ emailAddress: { address } });
 

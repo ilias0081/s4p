@@ -1,5 +1,4 @@
 import type { Selectable } from 'kysely';
-
 import type { S4pOperations } from '../db/types.js';
 
 export async function runTriggeredWorkflow(
