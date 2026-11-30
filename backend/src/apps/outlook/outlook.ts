@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import MicrosoftGraph from '../../integrations/microsoft_graph/microsoft_graph.js';
+import type MicrosoftGraph from '../../integrations/microsoft_graph/microsoft_graph.js';
 import { App, defineAppMethod } from '../../lib/App.js';
 import { codedError } from '../../lib/utils.js';
 
@@ -9,6 +9,10 @@ export default class Outlook extends App {
 
   private static readonly inboxResponseSchema = z.object({
     value: z.array(z.object({ id: z.string() }).passthrough()),
+  });
+
+  private static readonly sendErrorSchema = z.object({
+    error: z.object({ code: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/) }),
   });
 
   private static readonly immutableIdHeaders = { Prefer: 'IdType="ImmutableId"' };
@@ -54,11 +58,6 @@ export default class Outlook extends App {
       changeType: 'created',
       expirationDateTime: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
     }, Outlook.immutableIdHeaders);
-  }
-
-  async getInboxNotificationMessage(userId: string, messageId: string) {
-    const accessToken = await this.graph.getAccessToken(userId);
-    return this.graph.requestJson(`me/messages/${encodeURIComponent(messageId)}`, accessToken, undefined, Outlook.immutableIdHeaders);
   }
 
   protected async newEmailInInbox(_input: z.output<typeof Outlook.newEmailInInboxInputSchema>) {
@@ -111,7 +110,16 @@ export default class Outlook extends App {
         signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
-        throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph sendMail request returned ${response.status}.`);
+        const result = Outlook.sendErrorSchema.safeParse(await response.json().catch(() => null));
+        const requestId = z.uuid().safeParse(response.headers.get('request-id'));
+        throw Object.assign(
+          codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph sendMail request returned ${response.status}.`),
+          {
+            providerStatus: response.status,
+            providerErrorCode: result.success ? result.data.error.code : undefined,
+            providerRequestId: requestId.success ? requestId.data : undefined,
+          },
+        );
       }
 
       // Graph returns 202 with no body; acceptance does not confirm delivery.

@@ -47,8 +47,8 @@ export type OAuthMessage = { code: string } | { error: string };
 export async function completeOAuth(code: string): Promise<void> {
   await api.post('integrations/oauth-callback', {
     json: { code },
-    // Token exchange and profile lookup can each take up to 15 seconds.
-    timeout: 35_000,
+    // Token exchange, profile lookup, and trigger subscription creation can each take up to 15 seconds.
+    timeout: 55_000,
     retry: 0, // Authorization codes are single use.
   });
 }
@@ -58,7 +58,7 @@ export function useCompleteIntegrationOAuth() {
 
   return useMutation({
     mutationFn: completeOAuth,
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations'] });
     },
   });

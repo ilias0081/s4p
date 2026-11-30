@@ -66,6 +66,13 @@ export function handleError(error: unknown, response: Response): Response | unde
     return response.status(400).json({ error: 'No connection is in progress. Start again from the integrations page.' });
   }
 
+  if (typedError.code === 'SUBSCRIPTION_RESTORE_FAILED') {
+    return response.status(502).json({
+      code: typedError.code,
+      error: 'Integration connected, but some workflow triggers could not be restored. Please try reconnecting later.',
+    });
+  }
+
   if (['OAUTH_TOKEN_EXCHANGE_FAILED', 'OAUTH_ACCOUNT_LOOKUP_FAILED', 'OAUTH_TOKEN_REFRESH_FAILED', 'OAUTH_TOKEN_RESPONSE_INVALID',
     'EXTERNAL_SERVICE_FAILED', 'EXTERNAL_SERVICE_TIMEOUT'].includes(typedError.code ?? '')) {
     return response.status(typedError.code === 'EXTERNAL_SERVICE_TIMEOUT' ? 504 : 502)

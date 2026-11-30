@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { HTTPError } from 'ky';
 
 import { Button } from '../../../lib/components/Button/Button';
 import { List, ListItem } from '../../../lib/components/List/List';
@@ -32,7 +33,14 @@ export function IntegrationsPage() {
       }
 
       completeMutation.mutate(event.data.code, {
-        onError: () => setConnectError('Unable to complete the connection. Please try again.'),
+        onError: async (error) => {
+          const body = error instanceof HTTPError
+            ? await error.response.json().catch(() => null) as { code?: string; error?: string } | null
+            : null;
+          setConnectError(body?.code === 'SUBSCRIPTION_RESTORE_FAILED' && body.error
+            ? body.error
+            : 'Unable to complete the connection. Please try again.');
+        },
       });
     };
 

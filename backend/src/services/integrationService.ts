@@ -4,6 +4,7 @@ import { db } from '../db/database.js';
 import { createCodeVerifier, type Integration, type IntegrationRecord, type PendingOAuth } from '../lib/Integration.js';
 import { codedError } from '../lib/utils.js';
 import { UUID } from 'crypto';
+import { restoreIntegrationSubscriptions } from './subscriptionService.js';
 
 export type IntegrationListItem = {
   id: string;
@@ -87,12 +88,22 @@ export async function completeIntegrationOAuth(userId: string, pending: PendingO
     needs_reauth: false,
   };
 
-  // one row per (user, integration), so reconnecting refreshes the existing row
-  await db
-    .insertInto('s4p.user_integrations')
-    .values({ user_id: userId, integration_id: pending.integrationId, ...values })
-    .onConflict((oc) => oc.columns(['integration_id', 'user_id']).doUpdateSet(values))
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    const existing = await trx.selectFrom('s4p.user_integrations').select(['id', 'account_id'])
+      .where('user_id', '=', userId).where('integration_id', '=', pending.integrationId)
+      .forUpdate().executeTakeFirst();
+    if (existing && existing.account_id !== account.accountId) {
+      await trx.updateTable('s4p.user_integration_subscriptions').set({ needs_reactivation: true })
+        .where('user_integration_id', '=', existing.id).execute();
+    }
+
+    await trx.insertInto('s4p.user_integrations')
+      .values({ user_id: userId, integration_id: pending.integrationId, ...values })
+      .onConflict((oc) => oc.columns(['integration_id', 'user_id']).doUpdateSet(values))
+      .execute();
+  });
+
+  await restoreIntegrationSubscriptions(userId, pending.integrationId);
 }
 
 export async function deleteIntegrationForUser(integrationId: string, userId: string) {

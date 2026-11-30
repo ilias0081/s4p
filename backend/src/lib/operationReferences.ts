@@ -30,3 +30,24 @@ export function referencedOperationIds(value: unknown): string[] {
   if (value && typeof value === 'object') return Object.values(value).flatMap(referencedOperationIds);
   return [];
 }
+
+export function resolveOperationReferences(value: unknown, outputs: ReadonlyMap<string, unknown>): unknown {
+  if (Array.isArray(value)) return value.map((item) => resolveOperationReferences(item, outputs));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolveOperationReferences(item, outputs)]));
+  }
+  if (typeof value !== 'string') return value;
+
+  return value.replace(new RegExp(operationReferencePattern.source, 'gi'), (reference: string, id: string) => {
+    let selected = outputs.get(id.toLowerCase());
+    const path = reference.slice(id.length + 4, -1);
+    for (const segment of path.matchAll(/\.([A-Za-z_$][\w$]*)|\[(\d+|"(?:[^"\\]|\\.)*")\]/g)) {
+      const key = segment[1] ?? (segment[2].startsWith('"') ? JSON.parse(segment[2]) as string : segment[2]);
+      if (!selected || typeof selected !== 'object' || !Object.hasOwn(selected, key)) {
+        throw new Error('Referenced operation output field is unavailable.');
+      }
+      selected = (selected as Record<string, unknown>)[key];
+    }
+    return typeof selected === 'string' ? selected : JSON.stringify(selected) ?? '';
+  });
+}

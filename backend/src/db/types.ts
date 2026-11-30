@@ -70,7 +70,7 @@ export interface S4pUserIntegrationSubscriptions {
   id: Generated<string>;
   needs_reactivation: Generated<boolean>;
   provider_data: Json | null;
-  provider_subscription_id: string;
+  provider_subscription_id: string | null;
   scope: string | null;
   trigger_method: string;
   user_integration_id: string;
