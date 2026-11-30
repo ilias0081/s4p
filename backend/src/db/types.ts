@@ -85,8 +85,11 @@ export interface S4pUsers {
 }
 
 export interface S4pWorkflows {
+  active: Generated<boolean>;
   id: Generated<string>;
   name: string;
+  publish_overwrite_workflow_id: string | null;
+  published: Generated<boolean>;
   user_id: string;
 }
 

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { Button } from '../../../lib/components/Button/Button';
+import { CollapsibleSection } from '../../../lib/components/CollapsibleSection/CollapsibleSection';
 import { Input } from '../../../lib/components/Input/Input';
 import { List, ListItem } from '../../../lib/components/List/List';
 import { Modal, type ModalHandle } from '../../../lib/components/Modal/Modal';
@@ -32,6 +33,22 @@ export function WorkflowList() {
   }
 
   const workflows = workflowsQuery.data?.workflows ?? [];
+  const sections = [
+    {
+      id: 'drafts',
+      title: 'Drafts',
+      initiallyOpen: true,
+      emptyMessage: 'No drafts yet.',
+      workflows: workflows.filter((workflow) => !workflow.published),
+    },
+    {
+      id: 'published',
+      title: 'Published',
+      initiallyOpen: true,
+      emptyMessage: 'No published workflows yet.',
+      workflows: workflows.filter((workflow) => workflow.published),
+    },
+  ];
 
   return (
     <div>
@@ -47,43 +64,49 @@ export function WorkflowList() {
         </Button>
       </div>
 
-      {workflows.length === 0 ? (
-        <p className="mt-4 text-secondary">No workflows yet.</p>
-      ) : (
-        <List id="workflows-list" hasSearch className="mt-4">
-          {workflows.map((workflow) => (
-            <ListItem key={workflow.id} id={`workflow-${workflow.id}`}>
-              <div className="flex items-center justify-between">
-                <span className="searchable">{workflow.name}</span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="neutral"
-                    size="sm"
-                    onClick={() => workflowModalRef.current?.showModal(workflow)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => deleteModalRef.current?.showModal(workflow)}
-                  >
-                    Delete
-                  </Button>
-                  <Button
-                    variant="neutral"
-                    size="sm"
-                    aria-label="Open workflow"
-                    onClick={() => navigate(`/dashboard/workflows/${workflow.id}`)}
-                  >
-                    →
-                  </Button>
-                </div>
-              </div>
-            </ListItem>
-          ))}
-        </List>
-      )}
+      <div className="mt-4 flex flex-col gap-4">
+        {sections.map(({ id, title, initiallyOpen, emptyMessage, workflows }) => (
+          <CollapsibleSection key={id} title={title} initiallyOpen={initiallyOpen}>
+            {workflows.length === 0 ? (
+              <p className="text-secondary">{emptyMessage}</p>
+            ) : (
+              <List id={`workflows-${id}`} hasSearch>
+                {workflows.map((workflow) => (
+                  <ListItem key={workflow.id} id={`workflow-${workflow.id}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="searchable">{workflow.name}</span>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="neutral"
+                          size="sm"
+                          onClick={() => workflowModalRef.current?.showModal(workflow)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => deleteModalRef.current?.showModal(workflow)}
+                        >
+                          Delete
+                        </Button>
+                        <Button
+                          variant="neutral"
+                          size="sm"
+                          aria-label="Open workflow"
+                          onClick={() => navigate(`/dashboard/workflows/${workflow.id}`)}
+                        >
+                          →
+                        </Button>
+                      </div>
+                    </div>
+                  </ListItem>
+                ))}
+              </List>
+            )}
+          </CollapsibleSection>
+        ))}
+      </div>
 
       <Modal<Workflow | undefined>
         ref={workflowModalRef}

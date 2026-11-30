@@ -17,7 +17,7 @@ export async function getWorkflowsForUser(userId: string): Promise<Workflow[]> {
 export async function createWorkflow(userId: string, name: string): Promise<Workflow> {
   return db
     .insertInto('s4p.workflows')
-    .values({ user_id: userId, name })
+    .values({ user_id: userId, name, published: false })
     .returningAll()
     .executeTakeFirstOrThrow();
 }
