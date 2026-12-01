@@ -34,12 +34,13 @@ function HangingEndpoint() {
 
 const nodeTypes = { hangingEndpoint: HangingEndpoint };
 
-export function OperationsCanvas({ workflowId, operations, onAdd, onEdit }: {
-  workflowId: string; operations: Operation[]; onAdd: (position: OperationPosition) => void; onEdit: (operation: Operation) => void;
+export function OperationsCanvas({ workflowId, operations, viewOnly, onAdd, onOpen }: {
+  workflowId: string; operations: Operation[]; onAdd: (position: OperationPosition) => void; onOpen: (operation: Operation) => void;
+  viewOnly: boolean;
 }) {
   const { nodes, edges } = useMemo(() => {
     const nodes: Node[] = [];
-    const edges: AddOperationEdge[] = [];
+    const edges: Edge[] = [];
     const visited = new Set<string>();
     const columns = new Map<number, number>();
 
@@ -63,12 +64,12 @@ export function OperationsCanvas({ workflowId, operations, onAdd, onEdit }: {
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1">{(operation.method ?? operation.type).replace(/_/g, ' ')}</span>
               <OperationNodeMenu workflowId={workflowId} operationId={operation.id}
-                onEdit={() => onEdit(operation)}
+                viewOnly={viewOnly} onOpen={() => onOpen(operation)}
                 canDelete={operation.previous !== null || operations.length === 1} />
             </div>
           ) },
         });
-        if (!operation.next.true && !operation.next.false) {
+        if (!viewOnly && !operation.next.true && !operation.next.false) {
           const endpointId = `${operation.id}-end`;
           nodes.push({
             id: endpointId,
@@ -100,7 +101,7 @@ export function OperationsCanvas({ workflowId, operations, onAdd, onEdit }: {
         if (!next) continue;
         edges.push({
           id: `${operation.id}-${branch}-${next.id}`,
-          source: operation.id, target: next.id, type: 'addButton',
+          source: operation.id, target: next.id, type: viewOnly ? 'default' : 'addButton',
           label: operation.type === 'condition' ? branch : undefined,
           markerEnd: { type: MarkerType.ArrowClosed },
           data: { onAdd: () => onAdd({ sourceId: operation.id, branch, targetId: next.id }) },
@@ -108,7 +109,7 @@ export function OperationsCanvas({ workflowId, operations, onAdd, onEdit }: {
       }
     }
     return { nodes, edges };
-  }, [workflowId, operations, onAdd, onEdit]);
+  }, [workflowId, operations, viewOnly, onAdd, onOpen]);
 
   return (
     <ReactFlow className="workflow-canvas" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView colorMode="dark"

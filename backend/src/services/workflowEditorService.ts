@@ -2,8 +2,8 @@ import { db } from '../db/database.js';
 import type { JsonObject } from '../db/types.js';
 import type { AppMethodType } from '../lib/App.js';
 import { loadApp } from './appService.js';
+import { lockDraftWorkflow } from './dashboardServices.js';
 import { codedError } from '../lib/utils.js';
-import { ensureTriggerSubscription } from './subscriptionService.js';
 import { referencedOperationIds } from '../lib/operationReferences.js';
 
 export type OperationOutputCache = Record<string, { expiresAt: number; fingerprint: string; output: unknown }>;
@@ -94,8 +94,7 @@ export type CreateOperationInput = {
 export async function createWorkflowOperation(userId: string, workflowId: string, input: CreateOperationInput) {
   return db.transaction().execute(async (trx) => {
     // Serialize edits within a workflow, including two concurrent first-trigger saves.
-    const workflow = await trx.selectFrom('s4p.workflows').select('id')
-      .where('id', '=', workflowId).where('user_id', '=', userId).forUpdate().executeTakeFirst();
+    const workflow = await lockDraftWorkflow(trx, userId, workflowId);
     if (!workflow) throw codedError('UI_ERROR', 'Workflow not found.');
 
     const app = await loadApp(input.appId);
@@ -151,17 +150,13 @@ export async function createWorkflowOperation(userId: string, workflowId: string
           .where('id', '=', position.targetId).where('workflow_id', '=', workflowId).execute();
       }
     }
-    if (input.type === 'trigger') {
-      await ensureTriggerSubscription(trx, app, userId, input.appId, input.method);
-    }
     return operation;
   });
 }
 
 export async function updateWorkflowOperation(userId: string, workflowId: string, operationId: string, input: Omit<CreateOperationInput, 'position'>) {
   return db.transaction().execute(async (trx) => {
-    const workflow = await trx.selectFrom('s4p.workflows').select('id')
-      .where('id', '=', workflowId).where('user_id', '=', userId).forUpdate().executeTakeFirst();
+    const workflow = await lockDraftWorkflow(trx, userId, workflowId);
     if (!workflow) throw codedError('UI_ERROR', 'Workflow not found.');
 
     const operations = await trx.selectFrom('s4p.operations').selectAll().where('workflow_id', '=', workflowId).execute();
@@ -186,9 +181,6 @@ export async function updateWorkflowOperation(userId: string, workflowId: string
       throw codedError('UI_ERROR', 'References must point to preceding operations in this workflow.');
     }
 
-    if (input.type === 'trigger') {
-      await ensureTriggerSubscription(trx, app, userId, input.appId, input.method);
-    }
     return trx.updateTable('s4p.operations').set({ type: input.type, app_id: input.appId,
       app_method: input.method, configuration: configuration as JsonObject })
       .where('workflow_id', '=', workflowId).where('id', '=', operationId).returningAll().executeTakeFirstOrThrow();
@@ -197,8 +189,7 @@ export async function updateWorkflowOperation(userId: string, workflowId: string
 
 export async function deleteWorkflowOperation(userId: string, workflowId: string, operationId: string) {
   return db.transaction().execute(async (trx) => {
-    const workflow = await trx.selectFrom('s4p.workflows').select('id')
-      .where('id', '=', workflowId).where('user_id', '=', userId).forUpdate().executeTakeFirst();
+    const workflow = await lockDraftWorkflow(trx, userId, workflowId);
     if (!workflow) throw codedError('UI_ERROR', 'Workflow not found.');
 
     const operations = await trx.selectFrom('s4p.operations').selectAll()

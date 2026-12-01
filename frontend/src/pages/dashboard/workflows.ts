@@ -7,6 +7,8 @@ export type Workflow = {
   user_id: string;
   name: string;
   published: boolean;
+  active: boolean;
+  publish_overwrite_workflow_id: string | null;
 };
 
 export type WorkflowsResponse = {
@@ -38,6 +40,51 @@ export function useWorkflows() {
   return useQuery({
     queryKey: ['workflows'],
     queryFn: getWorkflows,
+  });
+}
+
+export function usePublishWorkflow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, mode }: { id: string; mode?: 'separate' | 'replace' }) =>
+      api.post(`workflows/${id}/publish`, { json: { mode }, timeout: 35_000 }).json<WorkflowResponse>(),
+    onSuccess: async ({ workflow }, { id }) => {
+      queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
+        workflows: data.workflows.filter((item) => id === workflow.id || item.id !== id)
+          .map((item) => item.id === workflow.id ? workflow : item),
+      }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workflows'] }),
+        queryClient.invalidateQueries({ queryKey: ['workflow-operations', workflow.id] }),
+      ]);
+    },
+  });
+}
+
+export function useSetWorkflowActive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      api.patch(`workflows/${id}/active`, { json: { active }, timeout: 35_000 }).json<{ workflow: Workflow }>(),
+    onSuccess: ({ workflow }) => {
+      queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
+        workflows: data.workflows.map((item) => item.id === workflow.id ? workflow : item),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['workflows'] });
+    },
+  });
+}
+
+export function useCreateWorkflowDraft() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post(`workflows/${id}/draft`).json<WorkflowResponse>(),
+    onSuccess: ({ workflow }) => {
+      queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
+        workflows: [...data.workflows, workflow],
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['workflows'] });
+    },
   });
 }
 

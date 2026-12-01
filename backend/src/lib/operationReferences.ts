@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Json } from '../db/types.js';
 
 // References stay as text until the workflow runtime resolves them.
 export const operationReferencePattern = /\$\{\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\](?:(?:\.[A-Za-z_$][\w$]*)|(?:\[\d+\])|(?:\["(?:[^"\\]|\\.)*"\]))+\}/i;
@@ -29,6 +30,20 @@ export function referencedOperationIds(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(referencedOperationIds);
   if (value && typeof value === 'object') return Object.values(value).flatMap(referencedOperationIds);
   return [];
+}
+
+export function remapOperationReferences(value: Json, operationIds: ReadonlyMap<string, string>): Json {
+  if (Array.isArray(value)) return value.map((item) => remapOperationReferences(item, operationIds));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key, item === undefined ? item : remapOperationReferences(item, operationIds),
+    ]));
+  }
+  if (typeof value !== 'string') return value;
+  return value.replace(new RegExp(operationReferencePattern.source, 'gi'), (reference: string, id: string) => {
+    const replacement = operationIds.get(id.toLowerCase());
+    return replacement ? reference.replace(id, replacement) : reference;
+  });
 }
 
 export function resolveOperationReferences(value: unknown, outputs: ReadonlyMap<string, unknown>): unknown {

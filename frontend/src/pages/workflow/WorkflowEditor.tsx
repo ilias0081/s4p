@@ -1,11 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { useWorkflows } from '../dashboard/workflows';
+import { useCreateWorkflowDraft, usePublishWorkflow, useWorkflows } from '../dashboard/workflows';
+import { WorkflowActiveToggle } from '../dashboard/WorkflowActiveToggle';
 import { useWorkflowOperations, type OperationPosition, type Operation } from './operations';
 import { OperationsCanvas } from './OperationsCanvas';
 import { OperationModal } from './OperationModal';
 import { Button } from '../../lib/components/Button/Button';
+import { Modal, type ModalHandle } from '../../lib/components/Modal/Modal';
 import './workflow_editor.css';
 
 export function WorkflowEditor() {
@@ -13,6 +15,10 @@ export function WorkflowEditor() {
   const navigate = useNavigate();
   const workflowsQuery = useWorkflows();
   const operationsQuery = useWorkflowOperations(workflowId);
+  const publishMutation = usePublishWorkflow();
+  const draftMutation = useCreateWorkflowDraft();
+  const publishModal = useRef<ModalHandle<string>>(null);
+  const draftModal = useRef<ModalHandle<string>>(null);
   const [modalMode, setModalMode] = useState<'choose' | 'trigger' | null>(null);
   const [position, setPosition] = useState<OperationPosition>();
   const [editingOperation, setEditingOperation] = useState<Operation | null>(null);
@@ -21,13 +27,16 @@ export function WorkflowEditor() {
     setPosition(nextPosition);
     setModalMode('choose');
   }, []);
-  const editOperation = useCallback((operation: Operation) => {
+  const openOperation = useCallback((operation: Operation) => {
     setEditingOperation(operation);
     setPosition(undefined);
     setModalMode('choose');
   }, []);
 
   const workflow = workflowsQuery.data?.workflows.find((item) => item.id === workflowId);
+  const published = workflow?.published ?? false;
+  const canEdit = Boolean(workflow) && !published;
+  const isEditDraft = Boolean(workflow?.publish_overwrite_workflow_id);
 
   return (
     <main className="min-h-screen bg-background text-text">
@@ -46,13 +55,30 @@ export function WorkflowEditor() {
         </button>
 
         <h1 className="text-lg font-semibold">{workflow?.name ?? 'Workflow'}</h1>
+        {workflow && !published && (
+          <Button type="button" variant="success" size="sm" className="ml-auto"
+            onClick={() => publishModal.current?.showModal(workflow.id)}>
+            Publish
+          </Button>
+        )}
+        {workflow && published && (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <WorkflowActiveToggle workflow={workflow} />
+            <Button type="button" variant="info" size="sm"
+              onClick={() => draftModal.current?.showModal(workflow.id)}>
+              Edit as Draft
+            </Button>
+            <Button type="button" variant="success" size="sm" disabled>Published</Button>
+          </div>
+        )}
       </header>
       <div className="relative h-[calc(100vh-77px)] min-h-96">
         {operationsQuery.isLoading ? <p className="p-6 text-secondary">Loading operations...</p> :
           operationsQuery.isError ? <p className="p-6 text-red-400">Unable to load operations.</p> : (
             <>
-              <OperationsCanvas workflowId={workflowId!} operations={operationsQuery.data ?? []} onAdd={openOperationModal} onEdit={editOperation} />
-              {operationsQuery.data?.length === 0 ? (
+              <OperationsCanvas workflowId={workflowId!} operations={operationsQuery.data ?? []}
+                viewOnly={!canEdit} onAdd={openOperationModal} onOpen={openOperation} />
+              {canEdit && operationsQuery.data?.length === 0 ? (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                   <Button type="button" className="pointer-events-auto" onClick={() => { setEditingOperation(null); setPosition(undefined); setModalMode('trigger'); }}>+ Add a trigger</Button>
                 </div>
@@ -60,9 +86,60 @@ export function WorkflowEditor() {
             </>
           )}
       </div>
-      {modalMode && workflowId ? <OperationModal key={`${workflowId}-${editingOperation?.id ?? modalMode}`} workflowId={workflowId}
+      {(canEdit || (published && editingOperation)) && modalMode && workflowId ? <OperationModal key={`${workflowId}-${editingOperation?.id ?? modalMode}`} workflowId={workflowId}
+        viewOnly={published}
         operation={editingOperation ?? undefined} position={position} triggerOnly={editingOperation ? !editingOperation.previous : modalMode === 'trigger'}
         onClose={() => setModalMode(null)} /> : null}
+      <Modal<string>
+        ref={draftModal}
+        add_title="Edit as Draft"
+        body={() => <p>Are you sure you want to edit this workflow as a draft? This will create an identical copy of this workflow but in draft form.</p>}
+        footer={({ status }) => (
+          <>
+            <Button type="button" variant="neutral" disabled={status === 'loading'}
+              onClick={() => draftModal.current?.hideModal()}>Cancel</Button>
+            <Button type="submit" variant="info" disabled={status === 'loading'}>Edit as Draft</Button>
+          </>
+        )}
+        submit={async (id) => {
+          if (!id) return;
+          const { workflow: draft } = await draftMutation.mutateAsync(id);
+          draftModal.current?.hideModal();
+          navigate(`/dashboard/workflows/${draft.id}`);
+        }}
+      />
+      <Modal<string>
+        ref={publishModal}
+        add_title="Publish workflow"
+        body={() => isEditDraft ? (
+          <p>This draft was created from a published workflow. Publish it separately to keep both workflows, or replace the original with this draft.</p>
+        ) : (
+          <p>Are you sure you want to publish this workflow and have it actively running? It can be deactivated at any time.</p>
+        )}
+        footer={({ status }) => (
+          <>
+            <Button type="button" variant="neutral" disabled={status === 'loading'}
+              onClick={() => publishModal.current?.hideModal()}>Cancel</Button>
+            {isEditDraft ? (
+              <>
+                <Button type="submit" value="separate" variant="info" disabled={status === 'loading'}>Publish Separately</Button>
+                <Button type="submit" value="replace" variant="success" disabled={status === 'loading'}>Replace Published</Button>
+              </>
+            ) : (
+              <Button type="submit" variant="success" disabled={status === 'loading'}>Publish</Button>
+            )}
+          </>
+        )}
+        submit={async (id, event) => {
+          if (!id) return;
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
+          const value = submitter instanceof HTMLButtonElement ? submitter.value : '';
+          const mode = value === 'separate' || value === 'replace' ? value : undefined;
+          const { workflow: result } = await publishMutation.mutateAsync({ id, mode });
+          publishModal.current?.hideModal();
+          if (result.id !== id) navigate(`/dashboard/workflows/${result.id}`, { replace: true });
+        }}
+      />
     </main>
   );
 }

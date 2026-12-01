@@ -6,6 +6,8 @@ import { CollapsibleSection } from '../../../lib/components/CollapsibleSection/C
 import { Input } from '../../../lib/components/Input/Input';
 import { List, ListItem } from '../../../lib/components/List/List';
 import { Modal, type ModalHandle } from '../../../lib/components/Modal/Modal';
+import { OptionsMenu, OptionsMenuItem } from '../../../lib/components/OptionsMenu/OptionsMenu';
+import { WorkflowActiveToggle } from '../WorkflowActiveToggle';
 import {
   useCreateWorkflow,
   useDeleteWorkflow,
@@ -75,29 +77,23 @@ export function WorkflowList() {
                   <ListItem key={workflow.id} id={`workflow-${workflow.id}`}>
                     <div className="flex items-center justify-between">
                       <span className="searchable">{workflow.name}</span>
-                      <div className="flex gap-2">
-                        <Button
-                          variant="neutral"
-                          size="sm"
-                          onClick={() => workflowModalRef.current?.showModal(workflow)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => deleteModalRef.current?.showModal(workflow)}
-                        >
-                          Delete
-                        </Button>
-                        <Button
-                          variant="neutral"
-                          size="sm"
-                          aria-label="Open workflow"
-                          onClick={() => navigate(`/dashboard/workflows/${workflow.id}`)}
-                        >
-                          →
-                        </Button>
+                      <div className="flex items-center gap-2">
+                        {workflow.published && <WorkflowActiveToggle workflow={workflow} />}
+                        <OptionsMenu label={`Options for ${workflow.name}`}>
+                          {(close) => (
+                            <>
+                              <OptionsMenuItem onClick={() => { close(); navigate(`/dashboard/workflows/${workflow.id}`); }}>
+                                {id === "published" ? "View" : "Open"}
+                              </OptionsMenuItem>
+                              <OptionsMenuItem onClick={() => { close(); workflowModalRef.current?.showModal(workflow); }}>
+                                Edit
+                              </OptionsMenuItem>
+                              <OptionsMenuItem danger onClick={() => { close(); deleteModalRef.current?.showModal(workflow); }}>
+                                Delete
+                              </OptionsMenuItem>
+                            </>
+                          )}
+                        </OptionsMenu>
                       </div>
                     </div>
                   </ListItem>

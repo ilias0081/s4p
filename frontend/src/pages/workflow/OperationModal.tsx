@@ -15,8 +15,8 @@ const operationTypes = [
 
 type SelectableOperationType = typeof operationTypes[number]['type'];
 
-export function OperationModal({ workflowId, position, operation, triggerOnly = false, onClose }: {
-  workflowId: string; position?: OperationPosition; operation?: Operation; triggerOnly?: boolean; onClose: () => void;
+export function OperationModal({ workflowId, position, operation, triggerOnly = false, viewOnly = false, onClose }: {
+  workflowId: string; position?: OperationPosition; operation?: Operation; triggerOnly?: boolean; viewOnly?: boolean; onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedType, setSelectedType] = useState<SelectableOperationType | null>(operation
@@ -31,16 +31,17 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
   const methodsQuery = useAppMethods(selectedApp?.id, appType);
   const schemaQuery = useAppMethodInputSchema(selectedApp?.id, selectedMethod);
   const saveMutation = useSaveOperation(workflowId, operation?.id);
+  const editingDisabled = viewOnly || saveMutation.isPending;
   const sourceId = operation ? operation.previous?.id : position?.sourceId;
   const close = () => { if (!saveMutation.isPending) onClose(); };
   const isTypeDisabled = (type: SelectableOperationType) => {
-    if (saveMutation.isPending) return true;
+    if (editingDisabled) return true;
     if (triggerOnly) return type !== 'trigger';
     return type === 'trigger' && sourceId !== undefined;
   };
 
   const save = async (configuration: Record<string, unknown>) => {
-    if (!selectedApp || !selectedMethod || !appType || saveMutation.isPending) return;
+    if (!selectedApp || !selectedMethod || !appType || editingDisabled) return;
     setError('');
     try {
       await saveMutation.mutateAsync({ appId: selectedApp.id, method: selectedMethod, type: appType, position, configuration });
@@ -65,7 +66,7 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
       className="m-auto w-[calc(100%_-_2rem)] max-w-5xl overflow-hidden rounded-2xl border border-white/15 bg-background p-0 text-text shadow-panel backdrop:bg-black/60">
       <div className="flex h-[94dvh] flex-col overflow-hidden">
         <header className="flex shrink-0 items-center justify-between border-b border-white/15 px-6 py-4">
-          <h2 id="operation-modal-title" className="text-lg font-semibold">{operation ? 'Edit operation' : 'Operation'}</h2>
+          <h2 id="operation-modal-title" className="text-lg font-semibold">{viewOnly ? 'View operation' : operation ? 'Edit operation' : 'Operation'}</h2>
           <button type="button" onClick={close} disabled={saveMutation.isPending} aria-label="Close" className="rounded-full px-2 py-1 text-secondary hover:bg-white/10 hover:text-text">✕</button>
         </header>
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -93,11 +94,11 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
                 <p className="mb-6 text-sm text-secondary">{selected.description}</p>
                 {appType ? selectedApp ? (
                   <div>
-                    <Button type="button" size="sm" variant="neutral" disabled={saveMutation.isPending}
+                    <Button type="button" size="sm" variant="neutral" disabled={editingDisabled}
                       onClick={() => { setSelectedApp(null); setSelectedMethod(null); setError(''); }}>← {selectedApp.ui_name} · Change app</Button>
                     {selectedMethod ? (
                       <div className="mt-5">
-                        <Button type="button" size="sm" variant="neutral" disabled={saveMutation.isPending}
+                        <Button type="button" size="sm" variant="neutral" disabled={editingDisabled}
                           onClick={() => { setSelectedMethod(null); setError(''); }}>Change method</Button>
                         <h4 className="mb-4 mt-4 text-sm font-semibold">
                           {methodsQuery.data?.methods.find((method) => method.method === selectedMethod)?.ui_name} configuration
@@ -110,7 +111,7 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
                               workflowId={workflowId} sourceId={sourceId}
                               initialValue={operation?.appId === selectedApp.id && operation.method === selectedMethod
                                 ? operation.configuration as Record<string, unknown> : undefined}
-                              disabled={saveMutation.isPending} onSubmit={(configuration) => void save(configuration)} />
+                              disabled={editingDisabled} onSubmit={(configuration) => void save(configuration)} />
                           )}
                       </div>
                     ) : <>
@@ -121,7 +122,7 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
                         <List id="app-methods">
                           {methodsQuery.data.methods.map((method) => (
                             <ListItem key={method.method} className={selectedMethod === method.method ? '!border-primary !bg-primary/20 !p-0' : '!p-0'}>
-                              <button type="button" disabled={saveMutation.isPending} aria-pressed={selectedMethod === method.method}
+                              <button type="button" disabled={editingDisabled} aria-pressed={selectedMethod === method.method}
                                 className="w-full p-3 text-left" onClick={() => { setSelectedMethod(method.method); setError(''); }}>
                                 <span className="block text-sm font-semibold">{method.ui_name}</span>
                                 <span className="mt-1 block text-xs text-secondary">{method.description}</span>
@@ -132,7 +133,11 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
                       )}
                     </>}
                   </div>
-                ) : <AppsList key={selectedType} onSelect={(app) => { setSelectedApp(app.id); setSelectedMethod(null); setError(''); }} /> : (
+                ) : (
+                  <fieldset disabled={editingDisabled} className="min-w-0 disabled:opacity-60">
+                    <AppsList key={selectedType} onSelect={(app) => { setSelectedApp(app.id); setSelectedMethod(null); setError(''); }} />
+                  </fieldset>
+                ) : (
                   <p className="text-sm text-secondary">Configuration for this operation type is coming soon.</p>
                 )}
               </>
@@ -143,7 +148,7 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
           {error ? <p role="alert" className="mb-3 text-sm text-red-400">{error}</p> : null}
           <div className="flex justify-end gap-3">
           <Button type="button" variant="neutral" disabled={saveMutation.isPending} onClick={close}>Cancel</Button>
-          <Button type="submit" form="operation-configuration" disabled={!selectedMethod || !appType || !schemaQuery.isSuccess || saveMutation.isPending}>{saveMutation.isPending ? 'Saving...' : 'Save'}</Button>
+          <Button type="submit" form="operation-configuration" disabled={!selectedMethod || !appType || !schemaQuery.isSuccess || editingDisabled}>{saveMutation.isPending ? 'Saving...' : 'Save'}</Button>
           </div>
         </footer>
       </div>

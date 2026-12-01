@@ -1,9 +1,12 @@
 import { Router } from 'express';
 
 import {
+  createEditDraft,
   deleteWorkflow,
   editWorkflow,
   getWorkflows,
+  publishWorkflow,
+  setWorkflowActive,
   setWorkflow,
 } from '../controllers/dashboardController.js';
 import { 
@@ -17,6 +20,9 @@ const dashboardRouter = Router();
 
 dashboardRouter.get('/workflows', getWorkflows);
 dashboardRouter.post('/workflows', setWorkflow);
+dashboardRouter.post('/workflows/:workflowId/publish', publishWorkflow);
+dashboardRouter.patch('/workflows/:workflowId/active', setWorkflowActive);
+dashboardRouter.post('/workflows/:workflowId/draft', createEditDraft);
 dashboardRouter.put('/workflows/:workflowId', editWorkflow);
 dashboardRouter.delete('/workflows/:workflowId', deleteWorkflow);
 

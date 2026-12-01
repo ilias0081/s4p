@@ -89,6 +89,8 @@ export function matchingTriggers(userId: string, appId: string, triggerMethod: s
   return db.selectFrom('s4p.operations as operation')
     .innerJoin('s4p.workflows as workflow', 'workflow.id', 'operation.workflow_id')
     .selectAll('operation').where('workflow.user_id', '=', userId)
+    .where('workflow.published', '=', true)
+    .where('workflow.active', '=', true)
     .where('operation.type', '=', 'trigger').where('operation.previous_operation_id', 'is', null)
     .where('operation.app_id', '=', appId).where('operation.app_method', '=', triggerMethod).execute();
 }

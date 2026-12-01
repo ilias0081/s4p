@@ -34,7 +34,7 @@ const api = ky.create({
           showUiError(body.error);
         }
 
-        if (response.status === 401 && body?.code === 'NOT_AUTHENTICATED' && window.location.hostname !== 'localhost') {
+        if (response.status === 401 && body?.code === 'NOT_AUTHENTICATED' && window.location.pathname !== '/auth') {
           window.location.replace('/auth');
         }
       },
