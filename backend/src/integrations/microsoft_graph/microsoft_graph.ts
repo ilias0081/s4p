@@ -26,17 +26,45 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
 
   readonly supportsPkce = true;
 
-  async requestJson(path: string, accessToken: string, body?: object, headers: Record<string, string> = {}): Promise<unknown> {
+  override async request(
+    userId: string,
+    path: string,
+    init: Omit<RequestInit, 'body'> & { body?: string } = {},
+  ): Promise<globalThis.Response> {
+    const url = new URL(path, 'https://graph.microsoft.com/v1.0/');
+    if (url.origin !== 'https://graph.microsoft.com') {
+      throw codedError('GRAPH_REQUEST_URL_INVALID', 'Expected a Microsoft Graph URL.');
+    }
+
+    const token = await this.getAccessToken(userId);
+    const response = await this.sendWithAccessToken(url, token, init);
+    if (response.status !== 401) return response;
+
+    await response.body?.cancel().catch(() => {});
+    init.signal?.throwIfAborted();
+    const refreshedToken = await this.refreshAfterRejectedToken(userId, token);
+    return this.sendWithAccessToken(url, refreshedToken, init);
+  }
+
+  private sendWithAccessToken(url: URL, token: string, init: RequestInit = {}) {
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    return fetch(url, {
+      ...init,
+      headers,
+      signal: init.signal ?? AbortSignal.timeout(15_000),
+    });
+  }
+
+  private async requestJson(userId: string, path: string, body: object, headers: Record<string, string>): Promise<unknown> {
     try {
-      const response = await fetch(`https://graph.microsoft.com/v1.0/${path}`, {
-        method: body ? 'POST' : 'GET',
+      const response = await this.request(userId, path, {
+        method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
           ...headers,
         },
-        body: body && JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify(body),
       });
       if (!response.ok) {
         throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph request returned ${response.status}.`);
@@ -94,10 +122,8 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
   }
 
   protected async getAccount(accessToken: string): Promise<IntegrationAccount> {
-    const response = await fetch('https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName', {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(15_000),
-    });
+    // OAuth completion looks up the profile before saving the exchanged token.
+    const response = await this.sendWithAccessToken(new URL('https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName'), accessToken);
 
     if (!response.ok) {
       throw codedError('OAUTH_ACCOUNT_LOOKUP_FAILED', `Microsoft Graph /me returned ${response.status}.`);
@@ -204,8 +230,7 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
       throw codedError('WEBHOOK_CONFIGURATION_INVALID', 'WEBHOOK_BASE_URL must be a public HTTPS base URL.');
     }
     const clientState = randomBytes(32).toString('hex');
-    const accessToken = await this.getAccessToken(userId);
-    const subscription = await this.requestJson('subscriptions', accessToken, {
+    const subscription = await this.requestJson(userId, 'subscriptions', {
       ...options,
       notificationUrl: new URL('/api/webhooks/microsoft_graph', notificationUrl).href,
       clientState,
@@ -220,19 +245,17 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
   }
 
   override async unsubscribe(userId: string, providerSubscriptionId: string): Promise<void> {
-    const accessToken = await this.getAccessToken(userId);
     let status: number;
     try {
-      const response = await fetch(`https://graph.microsoft.com/v1.0/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, {
+      const response = await this.request(userId, `subscriptions/${encodeURIComponent(providerSubscriptionId)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(15_000),
       });
       status = response.status;
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw codedError('EXTERNAL_SERVICE_TIMEOUT', 'Microsoft Graph subscription deletion timed out.');
       }
+      if (error instanceof Error && 'code' in error) throw error;
       throw codedError('EXTERNAL_SERVICE_FAILED', 'Microsoft Graph subscription deletion request failed.');
     }
 

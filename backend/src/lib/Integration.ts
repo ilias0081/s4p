@@ -76,7 +76,13 @@ export abstract class Integration<
     throw codedError('UI_ERROR', 'Connect or reconnect your integration before running this operation.');
   }
 
-  async refreshAccessToken(userId: string): Promise<string | null> {
+  protected async refreshAfterRejectedToken(userId: string, rejectedToken: string): Promise<string> {
+    const accessToken = await this.refreshAccessToken(userId, rejectedToken);
+    if (accessToken) return accessToken;
+    throw codedError('UI_ERROR', 'Connect or reconnect your integration before running this operation.');
+  }
+
+  async refreshAccessToken(userId: string, rejectedToken?: string): Promise<string | null> {
     return db.transaction().execute(async (trx) => {
       // Serialize refreshes so concurrent requests do not reuse a rotated refresh token.
       const account = await trx.selectFrom('s4p.user_integrations')
@@ -85,7 +91,8 @@ export abstract class Integration<
         .forUpdate().executeTakeFirst();
 
       if (!account || account.needs_reauth) return null;
-      if (account.access_token && account.access_token_expiry && account.access_token_expiry.getTime() > Date.now()) {
+      if (account.access_token && account.access_token !== rejectedToken &&
+        account.access_token_expiry && account.access_token_expiry.getTime() > Date.now()) {
         return account.access_token; // Another request may have refreshed it while we waited.
       }
       if (!account.refresh_token) {
@@ -114,6 +121,8 @@ export abstract class Integration<
       return tokens.accessToken;
     });
   }
+
+  abstract request(userId: string, path: string, init?: Omit<RequestInit, 'body'> & { body?: string }): Promise<Response>;
 
   async unsubscribe(_userId: string, _providerSubscriptionId: string): Promise<void> {
     throw codedError('INTEGRATION_SUBSCRIPTION_UNSUPPORTED', 'This integration does not support unsubscribing.');

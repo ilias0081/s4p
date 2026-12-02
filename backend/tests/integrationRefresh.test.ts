@@ -64,11 +64,20 @@ test('refresh expired credentials, persist rotation, and handle failures without
     assert.equal(await integration.getAccessToken(userId), 'second-access');
     assert.equal((await savedAccount()).refresh_token, 'new-refresh');
 
+    // A rejected token can still be within its stored lifetime.
+    const refreshCalls = fetchMock.mock.callCount();
+    fetchMock.mock.mockImplementation(async () => Response.json({ access_token: 'replacement-access', expires_in: 3600 }));
+    assert.deepEqual(await Promise.all([
+      integration.refreshAccessToken(userId, 'second-access'),
+      integration.refreshAccessToken(userId, 'second-access'),
+    ]), ['replacement-access', 'replacement-access']);
+    assert.equal(fetchMock.mock.callCount(), refreshCalls + 1);
+
     await expire();
     fetchMock.mock.mockImplementation(async () => new Response(null, { status: 503 }));
     await assert.rejects(integration.getAccessToken(userId), { code: 'OAUTH_TOKEN_REFRESH_FAILED' });
     saved = await savedAccount();
-    assert.equal(saved.access_token, 'second-access');
+    assert.equal(saved.access_token, 'replacement-access');
     assert.equal(saved.needs_reauth, false);
 
     // A malformed success response must not overwrite the saved connection.

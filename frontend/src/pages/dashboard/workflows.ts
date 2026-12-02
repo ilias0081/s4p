@@ -48,7 +48,7 @@ export function usePublishWorkflow() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, mode }: { id: string; mode?: 'separate' | 'replace' }) =>
-      api.post(`workflows/${id}/publish`, { json: { mode }, timeout: 35_000 }).json<WorkflowResponse>(),
+      api.post(`workflows/${id}/publish`, { json: { mode }, timeout: 65_000 }).json<WorkflowResponse>(),
     onSuccess: async ({ workflow }, { id }) => {
       queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
         workflows: data.workflows.filter((item) => id === workflow.id || item.id !== id)
@@ -66,7 +66,7 @@ export function useSetWorkflowActive() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) =>
-      api.patch(`workflows/${id}/active`, { json: { active }, timeout: 35_000 }).json<{ workflow: Workflow }>(),
+      api.patch(`workflows/${id}/active`, { json: { active }, timeout: 65_000 }).json<{ workflow: Workflow }>(),
     onSuccess: ({ workflow }) => {
       queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
         workflows: data.workflows.map((item) => item.id === workflow.id ? workflow : item),

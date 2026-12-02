@@ -50,8 +50,8 @@ export type OAuthMessage = { code: string } | { error: string };
 export async function completeOAuth(code: string): Promise<void> {
   const response = await api.post('integrations/oauth-callback', {
     json: { code },
-    // Token exchange, profile lookup, and trigger subscription creation can each take up to 15 seconds.
-    timeout: 55_000,
+    // Allow for token exchange, profile lookup, and subscription creation with one auth retry.
+    timeout: 85_000,
     retry: 0, // Authorization codes are single use.
   });
   if (response.status === 200) {

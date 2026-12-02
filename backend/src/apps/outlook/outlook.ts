@@ -61,16 +61,10 @@ export default class Outlook extends App {
   }
 
   protected async newEmailInInbox(_input: z.output<typeof Outlook.newEmailInInboxInputSchema>) {
-    const accessToken = await this.integration.getAccessToken(this.appExecutionContext.userId);
-    const url = new URL('https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages');
-    url.searchParams.set('$top', '1');
-    url.searchParams.set('$orderby', 'receivedDateTime desc');
+    const query = new URLSearchParams({ $top: '1', $orderby: 'receivedDateTime desc' });
 
     try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(15_000),
-      });
+      const response = await this.integration.request(this.appExecutionContext.userId, `me/mailFolders/inbox/messages?${query}`);
       if (!response.ok) {
         throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph inbox request returned ${response.status}.`);
       }
@@ -81,20 +75,20 @@ export default class Outlook extends App {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw codedError('EXTERNAL_SERVICE_TIMEOUT', 'Microsoft Graph inbox request timed out after 15 seconds.');
       }
-      if (error instanceof Error && !('code' in error)) throw codedError('EXTERNAL_SERVICE_FAILED', error.message);
+      if (error instanceof Error && !('code' in error)) {
+        throw codedError('EXTERNAL_SERVICE_FAILED', 'Microsoft Graph inbox request failed.');
+      }
       throw error;
     }
   }
 
   protected async sendEmail(input: z.output<typeof Outlook.sendEmailInputSchema>) {
-    const accessToken = await this.integration.getAccessToken(this.appExecutionContext.userId);
     const toRecipient = (address: string) => ({ emailAddress: { address } });
 
     try {
-      const response = await fetch('https://graph.microsoft.com/v1.0/me/sendMail', {
+      const response = await this.integration.request(this.appExecutionContext.userId, 'me/sendMail', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -107,7 +101,6 @@ export default class Outlook extends App {
           },
           saveToSentItems: input.saveToSentItems,
         }),
-        signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
         const result = Outlook.sendErrorSchema.safeParse(await response.json().catch(() => null));
@@ -128,7 +121,9 @@ export default class Outlook extends App {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw codedError('EXTERNAL_SERVICE_TIMEOUT', 'Microsoft Graph sendMail request timed out after 15 seconds.');
       }
-      if (error instanceof Error && !('code' in error)) throw codedError('EXTERNAL_SERVICE_FAILED', error.message);
+      if (error instanceof Error && !('code' in error)) {
+        throw codedError('EXTERNAL_SERVICE_FAILED', 'Microsoft Graph sendMail request failed.');
+      }
       throw error;
     }
   }

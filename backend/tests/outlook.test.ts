@@ -4,17 +4,18 @@ import test from 'node:test';
 import Outlook from '../src/apps/outlook/outlook.js';
 import MicrosoftGraph from '../src/integrations/microsoft_graph/microsoft_graph.js';
 
-test('send email maps recipients and handles the empty Graph response without retrying', async (t) => {
+test('send email maps recipients and retries only a rejected access token', async (t) => {
   const integration = new MicrosoftGraph({ id: 'integration-id', name: 'microsoft_graph', credentials: null });
   t.mock.method(integration, 'getAccessToken', async (userId: string) => {
     assert.equal(userId, 'user-id');
     return 'test-token';
   });
   const requests: Record<string, any>[] = [];
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
-    assert.equal(url, 'https://graph.microsoft.com/v1.0/me/sendMail');
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    assert.equal(url.href, 'https://graph.microsoft.com/v1.0/me/sendMail');
     assert.equal(options.method, 'POST');
-    assert.deepEqual(options.headers, { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' });
+    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer test-token');
+    assert.equal(new Headers(options.headers).get('Content-Type'), 'application/json');
     assert.ok(options.signal instanceof AbortSignal);
     requests.push(JSON.parse(options.body as string));
     return new Response(null, { status: 202 });
@@ -57,6 +58,21 @@ test('send email maps recipients and handles the empty Graph response without re
     code: 'EXTERNAL_SERVICE_TIMEOUT', message: 'Microsoft Graph sendMail request timed out after 15 seconds.',
   });
   assert.equal(fetchMock.mock.callCount(), 4);
+
+  const refresh = t.mock.method(integration, 'refreshAccessToken', async (userId: string, rejectedToken?: string) => {
+    assert.equal(userId, 'user-id');
+    assert.equal(rejectedToken, 'test-token');
+    return 'replacement-token';
+  });
+  const attempts: { authorization: string | null; body: RequestInit['body'] }[] = [];
+  fetchMock.mock.mockImplementation(async (_url: URL, options: RequestInit) => {
+    attempts.push({ authorization: new Headers(options.headers).get('Authorization'), body: options.body });
+    return new Response(null, { status: attempts.length === 1 ? 401 : 202 });
+  });
+  assert.deepEqual(await outlook.executeMethod('send_email', input), { accepted: true });
+  assert.deepEqual(attempts.map((attempt) => attempt.authorization), ['Bearer test-token', 'Bearer replacement-token']);
+  assert.equal(attempts[0].body, attempts[1].body);
+  assert.equal(refresh.mock.callCount(), 1);
 });
 
 test('inbox trigger fetches one newest email for the executing user', async (t) => {
@@ -70,7 +86,7 @@ test('inbox trigger fetches one newest email for the executing user', async (t) 
     assert.equal(url.origin + url.pathname, 'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages');
     assert.equal(url.searchParams.get('$top'), '1');
     assert.equal(url.searchParams.get('$orderby'), 'receivedDateTime desc');
-    assert.deepEqual(options.headers, { Authorization: 'Bearer test-token' });
+    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer test-token');
     return Response.json({ value: [email] });
   });
   const outlook = new Outlook(integration);
@@ -86,10 +102,13 @@ test('inbox trigger fetches one newest email for the executing user', async (t) 
   fetchMock.mock.mockImplementation(async () => Response.json({ value: [] }));
   assert.equal(await outlook.executeMethod('new_email_in_inbox', {}), null);
 
+  const refresh = t.mock.method(integration, 'refreshAccessToken', async () => 'replacement-token');
   fetchMock.mock.mockImplementation(async () => new Response(null, { status: 401 }));
   await assert.rejects(outlook.executeMethod('new_email_in_inbox', {}), {
     code: 'EXTERNAL_SERVICE_FAILED', message: 'Microsoft Graph inbox request returned 401.',
   });
+  assert.equal(refresh.mock.callCount(), 1);
+  assert.equal(fetchMock.mock.callCount(), 4);
 
   fetchMock.mock.mockImplementation(async () => { throw new DOMException('Timed out', 'TimeoutError'); });
   await assert.rejects(outlook.executeMethod('new_email_in_inbox', {}), {
