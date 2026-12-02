@@ -131,11 +131,13 @@ function ModalInner<TData>(
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{body(context)}</div>
 
           <footer className="border-t border-white/15 px-6 py-4">
-            <p className="mb-3 min-h-[1.25rem] text-sm">
-              {status === 'loading' ? <span className="text-secondary">Saving...</span> : null}
-              {status === 'success' ? <span className="text-green-400">Saved.</span> : null}
-              {status === 'error' ? <span className="text-red-400">{errorMessage}</span> : null}
-            </p>
+            {status !== 'idle' && (
+              <p className="mb-3 text-sm">
+                {status === 'loading' ? <span className="text-secondary">Saving...</span> : null}
+                {status === 'success' ? <span className="text-green-400">Saved.</span> : null}
+                {status === 'error' ? <span className="text-red-400">{errorMessage}</span> : null}
+              </p>
+            )}
             <div className={['flex gap-3', alignmentClasses[button_alignment]].join(' ')}>
               {footer(context)}
             </div>
