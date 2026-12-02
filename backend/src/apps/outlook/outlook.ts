@@ -7,9 +7,8 @@ import { codedError } from '../../lib/utils.js';
 export default class Outlook extends App {
   static readonly newEmailInInboxInputSchema = z.strictObject({});
 
-  private static readonly inboxResponseSchema = z.object({
-    value: z.array(z.object({ id: z.string() }).passthrough()),
-  });
+  private static readonly messageSchema = z.object({ id: z.string().min(1) }).passthrough();
+  private static readonly inboxResponseSchema = z.object({ value: z.array(Outlook.messageSchema) });
 
   private static readonly sendErrorSchema = z.object({
     error: z.object({ code: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/) }),
@@ -38,7 +37,7 @@ export default class Outlook extends App {
       readonly: true,
       types: ['trigger'],
       inputSchema: Outlook.newEmailInInboxInputSchema,
-      handler: (input) => this.newEmailInInbox(input),
+      handler: (input) => this.newEmailInInbox(input, this.appExecutionContext.webhookData as { id?: unknown } | null | undefined),
       subscribe: (userId) => this.subscribeToInbox(userId),
     }),
     defineAppMethod({
@@ -60,16 +59,29 @@ export default class Outlook extends App {
     }, Outlook.immutableIdHeaders);
   }
 
-  protected async newEmailInInbox(_input: z.output<typeof Outlook.newEmailInInboxInputSchema>) {
+  protected async newEmailInInbox(
+    _input: z.output<typeof Outlook.newEmailInInboxInputSchema>, 
+    _webhook_data?: { id?: unknown } | null,
+  ) {
     const query = new URLSearchParams({ $top: '1', $orderby: 'receivedDateTime desc' });
+    let path = `me/mailFolders/inbox/messages?${query}`;
+    const hasId = typeof _webhook_data?.id === 'string';
+    if (hasId) {
+      path = `me/messages/${encodeURIComponent(_webhook_data.id as string)}`;
+    } else if (_webhook_data !== undefined) {
+      throw codedError('WORKFLOW_TRIGGER_INVALID', 'Outlook webhook did not include a message ID.');
+    }
 
     try {
-      const response = await this.integration.request(this.appExecutionContext.userId, `me/mailFolders/inbox/messages?${query}`);
+      const response = await this.integration.request(this.appExecutionContext.userId, path,
+        hasId ? { headers: Outlook.immutableIdHeaders } : undefined);
       if (!response.ok) {
         throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph inbox request returned ${response.status}.`);
       }
 
-      const inbox = Outlook.inboxResponseSchema.parse(await response.json());
+      const body: unknown = await response.json();
+      if (hasId) return Outlook.messageSchema.parse(body);
+      const inbox = Outlook.inboxResponseSchema.parse(body);
       return inbox.value[0] ?? null;
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {

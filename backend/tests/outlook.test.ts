@@ -115,3 +115,27 @@ test('inbox trigger fetches one newest email for the executing user', async (t) 
     code: 'EXTERNAL_SERVICE_TIMEOUT', message: 'Microsoft Graph inbox request timed out after 15 seconds.',
   });
 });
+
+test('inbox webhook fetches the notified message and never falls back to the latest email', async (t) => {
+  const integration = new MicrosoftGraph({ id: 'integration-id', name: 'microsoft_graph', credentials: null });
+  t.mock.method(integration, 'getAccessToken', async () => 'test-token');
+  const messageId = 'exact/message+id=';
+  const email = { id: messageId, subject: 'Notified message' };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    assert.equal(url.pathname, '/v1.0/me/messages/exact%2Fmessage%2Bid%3D');
+    assert.equal(new Headers(options.headers).get('Prefer'), 'IdType="ImmutableId"');
+    return Response.json(email);
+  });
+  const outlook = new Outlook(integration);
+  const context = { userId: 'user-id', operationId: 'operation-id', workflowId: 'workflow-id' };
+  outlook.setAppExecutionContext({ ...context, webhookData: { id: messageId, '@odata.type': '#Microsoft.Graph.Message' } });
+  assert.deepEqual(await outlook.executeMethod('new_email_in_inbox', {}), email);
+
+  fetchMock.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  await assert.rejects(outlook.executeMethod('new_email_in_inbox', {}), { code: 'EXTERNAL_SERVICE_FAILED' });
+  assert.equal(fetchMock.mock.callCount(), 2);
+
+  outlook.setAppExecutionContext({ ...context, webhookData: { id: 123 } });
+  await assert.rejects(outlook.executeMethod('new_email_in_inbox', {}), { code: 'WORKFLOW_TRIGGER_INVALID' });
+  assert.equal(fetchMock.mock.callCount(), 2);
+});

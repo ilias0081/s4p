@@ -175,7 +175,7 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
         }
         MicrosoftGraph.recentDeliveries.set(key, now + 4 * 60 * 60 * 1000);
 
-        void activateWorkflows(subscription).catch(() => {
+        void activateWorkflows(subscription, notification.resourceData).catch(() => {
           logger.error(new Error('Microsoft Graph webhook dispatch failed.'));
         });
       }
@@ -195,7 +195,7 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
     subscriptionId: z.uuid(),
     clientState: z.string().length(64),
     changeType: z.string(),
-    resourceData: z.object({ id: z.string().min(1) }),
+    resourceData: z.looseObject({ id: z.string().min(1) }),
   });
 
   private static readonly notificationBatchSchema = z.object({ value: z.array(z.unknown()) });

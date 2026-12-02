@@ -5,7 +5,7 @@ import { loadApp } from './appService.js';
 import { type findSubscriptions, matchingTriggers } from './subscriptionService.js';
 import { getWorkflowOperations } from './workflowEditorService.js';
 
-export async function runWorkflow(userId: string, workflowId: string): Promise<void> {
+export async function runWorkflow(userId: string, workflowId: string, webhookData?: unknown): Promise<void> {
   const operations = await getWorkflowOperations(userId, workflowId);
   if (!operations) throw codedError('WORKFLOW_NOT_FOUND', 'Workflow not found.');
 
@@ -45,16 +45,19 @@ export async function runWorkflow(userId: string, workflowId: string): Promise<v
 
   const outputs = new Map<string, unknown>();
   for (const { operation: step, app, method } of steps) {
-    app.setAppExecutionContext({ userId, operationId: step.id, workflowId });
+    app.setAppExecutionContext({
+      userId, operationId: step.id, workflowId,
+      ...(step.type === 'trigger' && webhookData !== undefined ? { webhookData } : {}),
+    });
     const configuration = resolveOperationReferences(step.configuration, outputs);
     outputs.set(step.id.toLowerCase(), await app.executeMethod(method, configuration));
   }
 }
 
-export async function activateWorkflows(subscription: Awaited<ReturnType<typeof findSubscriptions>>[number]) {
+export async function activateWorkflows(subscription: Awaited<ReturnType<typeof findSubscriptions>>[number], webhookData: unknown) {
   const triggers = await matchingTriggers(subscription.user_id, subscription.app_id, subscription.trigger_method);
   const workflowIds = [...new Set(triggers.map((trigger) => trigger.workflow_id))];
-  const runs = await Promise.allSettled(workflowIds.map((workflowId) => runWorkflow(subscription.user_id, workflowId)));
+  const runs = await Promise.allSettled(workflowIds.map((workflowId) => runWorkflow(subscription.user_id, workflowId, webhookData)));
   for (const [index, run] of runs.entries()) {
     if (run.status === 'rejected') {
       const error = run.reason;

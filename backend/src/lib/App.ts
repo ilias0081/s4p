@@ -11,6 +11,7 @@ export type AppExecutionContext = {
   userId: string;
   operationId: string;
   workflowId: string;
+  webhookData?: unknown;
 };
 
 export interface AppMethod {
