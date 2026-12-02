@@ -39,9 +39,12 @@ export async function createEditDraft(request: Request, response: Response) {
   try {
     const userId = getUserId(request);
     const { workflowId } = validateBody(request.params, z.object({ workflowId: z.uuid() }));
-    const workflow = await createWorkflowDraft(userId, workflowId);
+    const { mode } = validateBody(request.body ?? {}, z.object({ mode: z.enum(['copy', 'unpublish']).optional() }));
+    const workflow = await createWorkflowDraft(userId, workflowId, mode);
     if (!workflow) return response.status(404).json({ error: 'Workflow not found.' });
-    return response.status(201).json({ message: 'Draft created.', workflow });
+    return mode === 'unpublish'
+      ? response.status(200).json({ message: 'Workflow unpublished.', workflow })
+      : response.status(201).json({ message: 'Draft created.', workflow });
   } catch (error) {
     return handleError(error, response) ?? response.status(500).json({ error: 'Unable to create a workflow draft.' });
   }

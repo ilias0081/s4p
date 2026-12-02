@@ -79,10 +79,13 @@ export function useSetWorkflowActive() {
 export function useCreateWorkflowDraft() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.post(`workflows/${id}/draft`).json<WorkflowResponse>(),
+    mutationFn: ({ id, mode }: { id: string; mode: 'copy' | 'unpublish' }) =>
+      api.post(`workflows/${id}/draft`, { json: { mode } }).json<WorkflowResponse>(),
     onSuccess: ({ workflow }) => {
       queryClient.setQueryData<WorkflowsResponse>(['workflows'], (data) => data && ({
-        workflows: [...data.workflows, workflow],
+        workflows: data.workflows.some((item) => item.id === workflow.id)
+          ? data.workflows.map((item) => item.id === workflow.id ? { ...item, ...workflow } : item)
+          : [...data.workflows, workflow],
       }));
       void queryClient.invalidateQueries({ queryKey: ['workflows'] });
     },

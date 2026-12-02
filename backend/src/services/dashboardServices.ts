@@ -111,12 +111,19 @@ export async function setWorkflowActiveForUser(userId: string, workflowId: strin
   });
 }
 
-export async function createWorkflowDraft(userId: string, workflowId: string): Promise<Workflow | undefined> {
+export async function createWorkflowDraft(
+  userId: string, workflowId: string, mode: 'copy' | 'unpublish' = 'copy',
+): Promise<Workflow | undefined> {
   return db.transaction().execute(async (trx) => {
     const source = await trx.selectFrom('s4p.workflows').select(['name', 'published'])
       .where('id', '=', workflowId).where('user_id', '=', userId).forUpdate().executeTakeFirst();
     if (!source) return undefined;
     if (!source.published) throw codedError('UI_ERROR', 'Select a published workflow to create an edit draft.');
+
+    if (mode === 'unpublish') {
+      return trx.updateTable('s4p.workflows').set({ active: false, published: false })
+        .where('id', '=', workflowId).returningAll().executeTakeFirstOrThrow();
+    }
 
     const draft = await trx.insertInto('s4p.workflows').values({
       user_id: userId, name: `${source.name} (1)`, published: false, active: false,

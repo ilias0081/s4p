@@ -93,19 +93,24 @@ export function WorkflowEditor() {
       <Modal<string>
         ref={draftModal}
         add_title="Edit as Draft"
-        body={() => <p>Are you sure you want to edit this workflow as a draft? This will create an identical copy of this workflow but in draft form.</p>}
+        body={() => (
+          <p>Unpublish this workflow to stop automatic runs and edit it directly, or keep it published and edit a separate draft copy.</p>
+        )}
         footer={({ status }) => (
           <>
             <Button type="button" variant="neutral" disabled={status === 'loading'}
               onClick={() => draftModal.current?.hideModal()}>Cancel</Button>
-            <Button type="submit" variant="info" disabled={status === 'loading'}>Edit as Draft</Button>
+            <Button type="submit" value="unpublish" variant="neutral" disabled={status === 'loading'}>Unpublish workflow</Button>
+            <Button type="submit" value="copy" variant="info" disabled={status === 'loading'}>Keep workflow published</Button>
           </>
         )}
-        submit={async (id) => {
+        submit={async (id, event) => {
           if (!id) return;
-          const { workflow: draft } = await draftMutation.mutateAsync(id);
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
+          const mode = submitter instanceof HTMLButtonElement && submitter.value === 'unpublish' ? 'unpublish' : 'copy';
+          const { workflow: draft } = await draftMutation.mutateAsync({ id, mode });
           draftModal.current?.hideModal();
-          navigate(`/dashboard/workflows/${draft.id}`);
+          if (draft.id !== id) navigate(`/dashboard/workflows/${draft.id}`);
         }}
       />
       <Modal<string>
