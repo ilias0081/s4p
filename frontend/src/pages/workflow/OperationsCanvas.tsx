@@ -1,10 +1,15 @@
 import { useMemo } from 'react';
 import {
   ReactFlow, Background, Controls, BaseEdge, EdgeLabelRenderer,
-  getBezierPath, Handle, MarkerType, Position, type EdgeProps, type Edge, type Node,
+  getBezierPath, Handle, MarkerType, Panel, Position, type EdgeProps, type Edge, type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 
+import disconnectedIcon from '../../lib/assets/integration_disconnected.svg';
+import { Tooltip } from '../../lib/components/Tooltip/Tooltip';
+import { useIntegrations } from '../dashboard/integrations';
+import { useIntegrationConnection } from '../dashboard/useIntegrationConnection';
+import { useApps } from './AppsList';
 import type { Operation, OperationPosition } from './operations';
 import { OperationNodeMenu } from './OperationNodeMenu';
 
@@ -38,11 +43,17 @@ export function OperationsCanvas({ workflowId, operations, viewOnly, onAdd, onOp
   workflowId: string; operations: Operation[]; onAdd: (position: OperationPosition) => void; onOpen: (operation: Operation) => void;
   viewOnly: boolean;
 }) {
+  const { data: appsData } = useApps();
+  const { data: integrationsData } = useIntegrations();
+  const { connect, pending, error, waitingForPopup } = useIntegrationConnection();
+  const completingConnection = pending && !waitingForPopup;
   const { nodes, edges } = useMemo(() => {
     const nodes: Node[] = [];
     const edges: Edge[] = [];
     const visited = new Set<string>();
     const columns = new Map<number, number>();
+    const apps = new Map(appsData?.apps.map((app) => [app.id, app]));
+    const integrations = new Map(integrationsData?.integrations.map((integration) => [integration.id, integration]));
 
     // A small breadth-first layout: roots at the top, branches on the next row.
     // Also include disconnected operations and cycles without a root.
@@ -55,6 +66,9 @@ export function OperationsCanvas({ workflowId, operations, viewOnly, onAdd, onOp
         visited.add(operation.id);
         const column = columns.get(depth) ?? 0;
         columns.set(depth, column + 1);
+        const app = operation.appId ? apps.get(operation.appId) : undefined;
+        const integration = app ? integrations.get(app.integration_id) : undefined;
+        const integrationName = integration?.ui_name ?? integration?.name;
         nodes.push({
           id: operation.id,
           position: { x: column * 240, y: depth * 180 },
@@ -63,6 +77,17 @@ export function OperationsCanvas({ workflowId, operations, viewOnly, onAdd, onOp
           data: { label: (
             <div className="flex items-start gap-2">
               <span className="min-w-0 flex-1">{(operation.method ?? operation.type).replace(/_/g, ' ')}</span>
+              {integration && (!integration.is_connected || integration.needs_reauth) && (
+                <Tooltip text={`${integrationName} needs to be reconnected.`}>
+                  {(tooltipId) => (
+                    <button type="button" aria-label={`Reconnect ${integrationName}`} aria-describedby={tooltipId}
+                      disabled={completingConnection} onClick={() => void connect(integration.id)}
+                      className="nodrag nopan flex size-5 shrink-0 items-center justify-center rounded hover:bg-white/10 disabled:opacity-50">
+                      <img src={disconnectedIcon} alt="" className="size-4" />
+                    </button>
+                  )}
+                </Tooltip>
+              )}
               <OperationNodeMenu workflowId={workflowId} operationId={operation.id}
                 viewOnly={viewOnly} onOpen={() => onOpen(operation)}
                 canDelete={operation.previous !== null || operations.length === 1} />
@@ -109,13 +134,18 @@ export function OperationsCanvas({ workflowId, operations, viewOnly, onAdd, onOp
       }
     }
     return { nodes, edges };
-  }, [workflowId, operations, viewOnly, onAdd, onOpen]);
+  }, [workflowId, operations, viewOnly, onAdd, onOpen, appsData, integrationsData, connect, completingConnection]);
 
   return (
     <ReactFlow className="workflow-canvas" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView colorMode="dark"
       nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}>
       <Background />
       <Controls showInteractive={false} />
+      {error && (
+        <Panel position="top-center" className="flex items-center gap-3 rounded-lg border border-white/15 bg-background p-3">
+          <p role="alert" className="text-sm text-red-400">{error}</p>
+        </Panel>
+      )}
     </ReactFlow>
   );
 }

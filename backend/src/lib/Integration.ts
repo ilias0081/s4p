@@ -115,6 +115,10 @@ export abstract class Integration<
     });
   }
 
+  async unsubscribe(_userId: string, _providerSubscriptionId: string): Promise<void> {
+    throw codedError('INTEGRATION_SUBSCRIPTION_UNSUPPORTED', 'This integration does not support unsubscribing.');
+  }
+
   protected abstract requestTokenRefresh(refreshToken: string): Promise<OAuthTokens>;
 
   protected abstract getAuthEndpoint(): string;

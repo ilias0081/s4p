@@ -54,6 +54,11 @@ export async function completeOAuth(request: Request, response: Response) {
     await completeIntegrationOAuth(userId, pending, code);
     return response.status(204).send();
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'SUBSCRIPTION_RESTORE_FAILED') {
+      return response.status(200).json({
+        warning: 'Integration connected, but some active workflow triggers could not be restored.',
+      });
+    }
     return handleError(error, response) ?? response.status(500).json({ error: 'Unable to complete the connection.' });
   }
 }

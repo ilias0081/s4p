@@ -1,9 +1,9 @@
-let messages: string[] = [];
+let messages: { text: string; title: string }[] = [];
 const listeners = new Set<() => void>();
 
-export function showUiError(message: string) {
-  if (messages.includes(message)) return;
-  messages = [...messages, message];
+export function showUiError(text: string, title = 'Unable to complete request') {
+  if (messages.some((message) => message.text === text && message.title === title)) return;
+  messages = [...messages, { text, title }];
   listeners.forEach((listener) => listener());
 }
 

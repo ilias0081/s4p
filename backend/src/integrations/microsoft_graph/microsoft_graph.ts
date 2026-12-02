@@ -218,4 +218,26 @@ export default class MicrosoftGraph extends Integration<z.output<typeof Microsof
       providerData: { clientState },
     };
   }
+
+  override async unsubscribe(userId: string, providerSubscriptionId: string): Promise<void> {
+    const accessToken = await this.getAccessToken(userId);
+    let status: number;
+    try {
+      const response = await fetch(`https://graph.microsoft.com/v1.0/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      status = response.status;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw codedError('EXTERNAL_SERVICE_TIMEOUT', 'Microsoft Graph subscription deletion timed out.');
+      }
+      throw codedError('EXTERNAL_SERVICE_FAILED', 'Microsoft Graph subscription deletion request failed.');
+    }
+
+    if (status !== 204 && status !== 404) {
+      throw codedError('EXTERNAL_SERVICE_FAILED', `Microsoft Graph subscription deletion returned ${status}.`);
+    }
+  }
 }

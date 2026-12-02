@@ -7,7 +7,7 @@ import { loadIntegration } from './integrationService.js';
 const supportedAppNames = ['outlook'];
 
 export function getApps() {
-  return db.selectFrom('s4p.apps').select(['id', 'name', 'ui_name'])
+  return db.selectFrom('s4p.apps').select(['id', 'name', 'ui_name', 'integration_id'])
     .where('name', 'in', supportedAppNames).orderBy('ui_name').execute();
 }
 

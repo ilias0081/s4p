@@ -1,12 +1,14 @@
 import { useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import disconnectedIcon from '../../../lib/assets/integration_disconnected.svg';
 
 import { Button } from '../../../lib/components/Button/Button';
 import { CollapsibleSection } from '../../../lib/components/CollapsibleSection/CollapsibleSection';
 import { Input } from '../../../lib/components/Input/Input';
 import { List, ListItem } from '../../../lib/components/List/List';
 import { Modal, type ModalHandle } from '../../../lib/components/Modal/Modal';
-import { OptionsMenu, OptionsMenuItem } from '../../../lib/components/OptionsMenu/OptionsMenu';
+import { OptionsMenu, OptionsMenuItem, OptionsMenuLink } from '../../../lib/components/OptionsMenu/OptionsMenu';
+import { Tooltip } from '../../../lib/components/Tooltip/Tooltip';
 import { WorkflowActiveToggle } from '../WorkflowActiveToggle';
 import {
   useCreateWorkflow,
@@ -17,7 +19,6 @@ import {
 } from '../workflows';
 
 export function WorkflowList() {
-  const navigate = useNavigate();
   const workflowsQuery = useWorkflows();
   const createWorkflowMutation = useCreateWorkflow();
   const updateWorkflowMutation = useUpdateWorkflow();
@@ -76,15 +77,27 @@ export function WorkflowList() {
                 {workflows.map((workflow) => (
                   <ListItem key={workflow.id} id={`workflow-${workflow.id}`}>
                     <div className="flex items-center justify-between">
-                      <span className="searchable">{workflow.name}</span>
+                      <Link to={`/dashboard/workflows/${workflow.id}`} className="searchable hover:underline focus-visible:underline">
+                        {workflow.name}
+                      </Link>
                       <div className="flex items-center gap-2">
+                        {workflow.needs_integration_reconnect && (
+                          <Tooltip text="One or more integrations used in this workflow needs to be reconnected.">
+                            {(tooltipId) => (
+                              <Link to="/dashboard/integrations" aria-label="Go to Integrations" aria-describedby={tooltipId}
+                                className="flex size-9 items-center justify-center rounded-md hover:bg-white/10">
+                                <img src={disconnectedIcon} alt="" className="size-5" />
+                              </Link>
+                            )}
+                          </Tooltip>
+                        )}
                         {workflow.published && <WorkflowActiveToggle workflow={workflow} />}
                         <OptionsMenu label={`Options for ${workflow.name}`}>
                           {(close) => (
                             <>
-                              <OptionsMenuItem onClick={() => { close(); navigate(`/dashboard/workflows/${workflow.id}`); }}>
+                              <OptionsMenuLink to={`/dashboard/workflows/${workflow.id}`} onClick={close}>
                                 {id === "published" ? "View" : "Open"}
-                              </OptionsMenuItem>
+                              </OptionsMenuLink>
                               <OptionsMenuItem onClick={() => { close(); workflowModalRef.current?.showModal(workflow); }}>
                                 Edit
                               </OptionsMenuItem>

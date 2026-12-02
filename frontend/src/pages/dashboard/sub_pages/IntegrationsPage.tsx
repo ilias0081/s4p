@@ -1,73 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import { HTTPError } from 'ky';
+import { useRef } from 'react';
+import warningIcon from '../../../lib/assets/warning.svg';
 
 import { Button } from '../../../lib/components/Button/Button';
 import { List, ListItem } from '../../../lib/components/List/List';
 import { Modal, type ModalHandle } from '../../../lib/components/Modal/Modal';
 import {
-  OAUTH_CHANNEL,
-  useCompleteIntegrationOAuth,
-  useConnectIntegration,
   useIntegrations,
   useRemoveIntegration,
   type Integration,
-  type OAuthMessage,
 } from '../integrations';
+import { useIntegrationConnection } from '../useIntegrationConnection';
 
 export function IntegrationsPage() {
   const integrationsQuery = useIntegrations();
-  const connectMutation = useConnectIntegration();
-  const completeMutation = useCompleteIntegrationOAuth();
-  const [connectError, setConnectError] = useState('');
+  const connection = useIntegrationConnection();
   const removeIntegrationMutation = useRemoveIntegration();
   const removeModalRef = useRef<ModalHandle<Integration>>(null);
-
-  // the popup can't reliably reach window.opener after visiting the provider, so it posts the code on a same-origin channel
-  useEffect(() => {
-    const channel = new BroadcastChannel(OAUTH_CHANNEL);
-
-    channel.onmessage = (event: MessageEvent<OAuthMessage>) => {
-      if ('error' in event.data) {
-        setConnectError(event.data.error);
-        return;
-      }
-
-      completeMutation.mutate(event.data.code, {
-        onError: async (error) => {
-          const body = error instanceof HTTPError
-            ? await error.response.json().catch(() => null) as { code?: string; error?: string } | null
-            : null;
-          setConnectError(body?.code === 'SUBSCRIPTION_RESTORE_FAILED' && body.error
-            ? body.error
-            : 'Unable to complete the connection. Please try again.');
-        },
-      });
-    };
-
-    return () => channel.close();
-  }, [completeMutation.mutate]);
-
-  const handleConnect = (integrationId: string) => {
-    setConnectError('');
-
-    // opened synchronously inside the click so popup blockers allow it; navigated once the url arrives
-    const popup = window.open('about:blank', 'integration_oauth', 'width=500,height=500');
-
-    if (!popup) {
-      setConnectError('The popup was blocked. Allow popups for this site and try again.');
-      return;
-    }
-
-    connectMutation.mutate(integrationId, {
-      onSuccess: ({ url }) => {
-        popup.location.href = url;
-      },
-      onError: () => {
-        popup.close();
-        setConnectError('Unable to start the connection. Please try again.');
-      },
-    });
-  };
 
   if (integrationsQuery.isLoading) {
     return <p className="text-secondary">Loading integrations...</p>;
@@ -83,7 +31,10 @@ export function IntegrationsPage() {
     <div>
       <h2>Integrations</h2>
 
-      {connectError ? <p className="mt-4 text-sm text-red-400">{connectError}</p> : null}
+      {connection.error ? <p className="mt-4 text-sm text-red-400">{connection.error}</p> : null}
+      {connection.waitingForPopup && (
+        <Button type="button" variant="neutral" size="sm" className="mt-4" onClick={connection.cancel}>Cancel connection</Button>
+      )}
 
       {integrations.length === 0 ? (
         <p className="mt-4 text-secondary">No integrations available.</p>
@@ -93,7 +44,8 @@ export function IntegrationsPage() {
             <ListItem
               key={integration.id}
               id={`integration-${integration.id}`}
-              className={integration.is_connected ? '!border-white' : ''}
+              className={integration.is_connected && !integration.needs_reconnect ? '!border-white' : ''}
+              style={integration.needs_reconnect ? { borderColor: 'var(--color-warning)' } : undefined}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -108,8 +60,9 @@ export function IntegrationsPage() {
                     />
                   </div>
                   <span className="searchable font-semibold">{integration.ui_name ?? integration.name}</span>
+                  {integration.needs_reconnect && <img src={warningIcon} alt="Needs reconnection" className="size-5 shrink-0" />}
                 </div>
-                {integration.is_connected ? (
+                {integration.is_connected && !integration.needs_reconnect ? (
                   <Button
                     variant="danger"
                     size="sm"
@@ -123,10 +76,10 @@ export function IntegrationsPage() {
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={connectMutation.isPending && connectMutation.variables === integration.id}
-                    onClick={() => handleConnect(integration.id)}
+                    disabled={connection.pending}
+                    onClick={() => void connection.connect(integration.id)}
                   >
-                    Connect
+                    {integration.needs_reconnect ? 'Reconnect' : 'Connect'}
                   </Button>
                 )}
               </div>

@@ -11,30 +11,41 @@ export type IntegrationListItem = {
   name: string;
   ui_name: string | null;
   is_connected: boolean;
+  needs_reauth: boolean;
+  needs_reconnect: boolean;
 };
 
 export async function getIntegrationsForUser(userId: string): Promise<IntegrationListItem[]> {
   const rows = await db
-    .selectFrom('s4p.integrations')
+    .selectFrom('s4p.integrations as integration')
+    .leftJoin('s4p.user_integrations as connection', (join) => join
+      .onRef('connection.integration_id', '=', 'integration.id').on('connection.user_id', '=', userId))
     .select((eb) => [
-      's4p.integrations.id',
-      's4p.integrations.name',
-      's4p.integrations.ui_name',
-      eb
-        .exists(
-          eb
-            .selectFrom('s4p.user_integrations')
-            .select(sql<number>`1`.as('one'))
-            .whereRef('s4p.user_integrations.integration_id', '=', 's4p.integrations.id')
-            .where('s4p.user_integrations.user_id', '=', userId)
-        )
-        .as('is_connected'),
+      'integration.id', 'integration.name', 'integration.ui_name',
+      eb('connection.id', 'is not', null).as('is_connected'),
+      eb.fn.coalesce('connection.needs_reauth', sql<boolean>`false`).as('needs_reauth'),
+      eb.or([
+        eb('connection.needs_reauth', 'is', true),
+        eb.and([
+          eb('connection.id', 'is', null),
+          eb.exists(
+            eb.selectFrom('s4p.apps as app')
+              .innerJoin('s4p.operations as operation', 'operation.app_id', 'app.id')
+              .innerJoin('s4p.workflows as workflow', 'workflow.id', 'operation.workflow_id')
+              .select('operation.id').whereRef('app.integration_id', '=', 'integration.id')
+              .where('workflow.user_id', '=', userId),
+          ),
+        ]),
+      ]).as('needs_reconnect'),
     ])
+    .orderBy('needs_reconnect', 'desc')
     .orderBy('is_connected', 'desc')
-    .orderBy('s4p.integrations.name', 'asc')
+    .orderBy('integration.name', 'asc')
     .execute();
 
-  return rows.map((row) => ({ ...row, is_connected: Boolean(row.is_connected) }));
+  return rows.map((row) => ({
+    ...row, is_connected: Boolean(row.is_connected), needs_reconnect: Boolean(row.needs_reconnect),
+  }));
 }
 
 export async function loadIntegration(integrationId: string): Promise<Integration> {

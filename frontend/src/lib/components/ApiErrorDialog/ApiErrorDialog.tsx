@@ -18,8 +18,8 @@ export function ApiErrorDialog() {
     <dialog ref={dialogRef} aria-labelledby="api-error-title" aria-describedby="api-error-message"
       onCancel={(event) => { event.preventDefault(); dismissUiError(); }}
       className="m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-white/15 bg-background p-6 text-text shadow-panel backdrop:bg-black/60">
-      <h2 id="api-error-title" className="mb-3 text-lg font-semibold">Unable to complete request</h2>
-      <p id="api-error-message" role="alert" className="whitespace-pre-wrap break-words text-sm">{message}</p>
+      <h2 id="api-error-title" className="mb-3 text-lg font-semibold">{message?.title}</h2>
+      <p id="api-error-message" role="alert" className="whitespace-pre-wrap break-words text-sm">{message?.text}</p>
       <div className="mt-5 flex justify-end">
         <Button type="button" onClick={dismissUiError}>OK</Button>
       </div>

@@ -108,13 +108,14 @@ function SchemaField({ label, schema, value, required = false, onChange, action 
   );
 }
 
-export function SchemaForm({ id, schema, disabled, onSubmit, workflowId, sourceId, initialValue }: {
+export function SchemaForm({ id, schema, disabled, onSubmit, onChange, workflowId, sourceId, initialValue }: {
   id: string; 
   schema: InputSchema; 
   disabled: boolean; 
   workflowId: string; 
   sourceId?: string;
   initialValue?: Record<string, unknown>;
+  onChange: (configuration: Record<string, unknown>) => void;
   onSubmit: (configuration: Record<string, unknown>) => void;
 }) {
   const [value, setValue] = useState(() => initialValue ? structuredClone(initialValue)
@@ -125,7 +126,11 @@ export function SchemaForm({ id, schema, disabled, onSubmit, workflowId, sourceI
       <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-4 disabled:opacity-60">
         {Object.keys(schema.properties ?? {}).length ? Object.entries(schema.properties ?? {}).map(([key, field]) => (
           <SchemaField key={key} label={key} schema={field} value={value[key]} required={schema.required?.includes(key)}
-            onChange={(next) => setValue((current) => ({ ...current, [key]: next }))} />
+            onChange={(next) => {
+              const configuration = { ...value, [key]: next };
+              setValue(configuration);
+              onChange(configuration);
+            }} />
         )) : <p className="text-sm text-secondary">This method has no input fields.</p>}
       </fieldset>
     </form>

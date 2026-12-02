@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '../../lib/components/Button/Button';
-import { AppsList, useApps } from './AppsList';
-import { List, ListItem } from '../../lib/components/List/List';
-import { useAppMethods, useAppMethodInputSchema, useSaveOperation, type OperationPosition, type Operation } from './operations';
-import { SchemaForm } from './SchemaForm';
+import { useApps, type App } from './AppsList';
+import { useIntegrations } from '../dashboard/integrations';
+import { useSaveOperation, type OperationPosition, type Operation } from './operations';
+import { AppSelectionStep } from './OperationConfigurationSteps/AppSelectionStep';
+import { ConfigurationStep } from './OperationConfigurationSteps/ConfigurationStep';
+import { IntegrationConnectionStep } from './OperationConfigurationSteps/IntegrationConnectionStep';
+import { MethodSelectionStep } from './OperationConfigurationSteps/MethodSelectionStep';
+import { getOperationStep, OperationConfigurationStep, type OperationStep } from './OperationConfigurationSteps/OperationConfigurationStep';
 import { HTTPError } from 'ky';
 
 const operationTypes = [
@@ -24,12 +27,16 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
   const selected = operationTypes.find((operation) => operation.type === selectedType);
   const [selectedAppId, setSelectedApp] = useState<string | null>(operation ? operation.appId : null);
   const [selectedMethod, setSelectedMethod] = useState<string | null>(operation ? operation.method : null);
+  const [requestedStep, setStep] = useState<OperationStep>(operation?.appId && operation.method ? 'configuration' : 'app');
+  const [configuration, setConfiguration] = useState(operation?.configuration as Record<string, unknown> | undefined);
   const appsQuery = useApps();
+  const integrationsQuery = useIntegrations();
   const selectedApp = appsQuery.data?.apps.find((app) => app.id === selectedAppId);
   const [error, setError] = useState('');
   const appType = selectedType === 'trigger' || selectedType === 'action_in_app' ? selectedType : null;
-  const methodsQuery = useAppMethods(selectedApp?.id, appType);
-  const schemaQuery = useAppMethodInputSchema(selectedApp?.id, selectedMethod);
+  const integration = integrationsQuery.data?.integrations.find((item) => item.id === selectedApp?.integration_id);
+  const connected = !!integration?.is_connected && !integration.needs_reauth && !integrationsQuery.isError;
+  const step = getOperationStep(requestedStep, !!selectedApp, connected, viewOnly);
   const saveMutation = useSaveOperation(workflowId, operation?.id);
   const editingDisabled = viewOnly || saveMutation.isPending;
   const sourceId = operation ? operation.previous?.id : position?.sourceId;
@@ -41,7 +48,7 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
   };
 
   const save = async (configuration: Record<string, unknown>) => {
-    if (!selectedApp || !selectedMethod || !appType || editingDisabled) return;
+    if (!selectedApp || !selectedMethod || !appType || !connected || editingDisabled) return;
     setError('');
     try {
       await saveMutation.mutateAsync({ appId: selectedApp.id, method: selectedMethod, type: appType, position, configuration });
@@ -60,6 +67,64 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
     return () => dialog?.close();
   }, []);
 
+  const goTo = (next: OperationStep) => {
+    setStep(next);
+    setError('');
+  };
+
+  const selectApp = (app: App) => {
+    if (app.id === selectedAppId) return;
+    setSelectedApp(app.id);
+    setSelectedMethod(null);
+    setConfiguration(undefined);
+  };
+
+  const renderStep = () => {
+    if (!selected) {
+      return <OperationConfigurationStep onCancel={close}>
+        <p className="py-10 text-center text-secondary">Choose an operation type from the left-hand panel.</p>
+      </OperationConfigurationStep>;
+    }
+
+    if (!appType) {
+      return <OperationConfigurationStep onCancel={close}>
+        <p className="text-sm text-secondary">Configuration for this operation type is coming soon.</p>
+      </OperationConfigurationStep>;
+    }
+
+    if (viewOnly && (!selectedApp || !selectedMethod)) {
+      return <OperationConfigurationStep onCancel={close}>
+        <p className="text-sm text-secondary">{appsQuery.isPending ? 'Loading operation...' : 'The saved configuration is unavailable.'}</p>
+      </OperationConfigurationStep>;
+    }
+
+    if (!selectedApp || step === 'app') {
+      return <AppSelectionStep selectedApp={selectedApp} onSelect={selectApp} onNext={() => goTo('integration')} onCancel={close} />;
+    }
+
+    if (step === 'integration') {
+      return <IntegrationConnectionStep key={selectedApp.integration_id} integration={integration}
+        loading={integrationsQuery.isPending} failed={integrationsQuery.isError}
+        retry={() => void integrationsQuery.refetch()} onBack={() => goTo('app')} onCancel={close} />;
+    }
+
+    if (step === 'method' || !selectedMethod) {
+      return <MethodSelectionStep app={selectedApp} type={appType} method={selectedMethod}
+        onBack={() => goTo('app')} onNext={() => goTo('configuration')} onCancel={close}
+        onSelect={(method) => {
+          if (method === selectedMethod) return;
+          setSelectedMethod(method);
+          setConfiguration(undefined);
+        }} />;
+    }
+    
+    return <ConfigurationStep app={selectedApp} type={appType} method={selectedMethod}
+      workflowId={workflowId} sourceId={sourceId} configuration={configuration}
+      onChange={setConfiguration} onSave={(value) => void save(value)}
+      viewOnly={viewOnly} saving={saveMutation.isPending} error={error}
+      onBack={viewOnly ? undefined : () => goTo('method')} onCancel={close} />;
+  };
+
   return (
     <dialog ref={dialogRef} aria-labelledby="operation-modal-title" onCancel={(event) => { event.preventDefault(); close(); }}
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}
@@ -77,7 +142,8 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
                   setSelectedType(operation.type); 
                   setSelectedApp(null); 
                   setSelectedMethod(null); 
-                  setError(''); 
+                  setConfiguration(undefined);
+                  goTo('app');
                 }}
                 className={`flex w-full shrink-0 gap-3 rounded-xl border p-4 text-left transition disabled:cursor-default disabled:opacity-40 ${selectedType === operation.type ? 'border-primary bg-primary/20' : 'border-transparent enabled:hover:border-white/15 enabled:hover:bg-white/5'}`}>
                 <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/5">
@@ -87,70 +153,16 @@ export function OperationModal({ workflowId, position, operation, triggerOnly = 
               </button>
             ))}
           </aside>
-          <section aria-live="polite" className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-6">
-            {!selected ? <div className="flex h-full min-h-[240px] items-center justify-center text-center text-secondary">Choose an operation type from the left-hand panel</div> : (
-              <>
+          <section aria-live="polite" className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {selected && (
+              <div className="shrink-0 px-6 pt-6 pb-4">
                 <h3 className="mb-2 text-base font-semibold">{selected.label}</h3>
-                <p className="mb-6 text-sm text-secondary">{selected.description}</p>
-                {appType ? selectedApp ? (
-                  <div>
-                    <Button type="button" size="sm" variant="neutral" disabled={editingDisabled}
-                      onClick={() => { setSelectedApp(null); setSelectedMethod(null); setError(''); }}>← {selectedApp.ui_name} · Change app</Button>
-                    {selectedMethod ? (
-                      <div className="mt-5">
-                        <Button type="button" size="sm" variant="neutral" disabled={editingDisabled}
-                          onClick={() => { setSelectedMethod(null); setError(''); }}>Change method</Button>
-                        <h4 className="mb-4 mt-4 text-sm font-semibold">
-                          {methodsQuery.data?.methods.find((method) => method.method === selectedMethod)?.ui_name} configuration
-                        </h4>
-                        {schemaQuery.isPending ? <p className="text-sm text-secondary">Loading configuration...</p> :
-                          schemaQuery.isError ? <p role="alert" className="text-sm text-red-400">Unable to load configuration.
-                            <button type="button" className="ml-2 underline" onClick={() => void schemaQuery.refetch()}>Retry</button>
-                          </p> : (
-                            <SchemaForm key={`${selectedApp.id}-${selectedMethod}`} id="operation-configuration" schema={schemaQuery.data.schema}
-                              workflowId={workflowId} sourceId={sourceId}
-                              initialValue={operation?.appId === selectedApp.id && operation.method === selectedMethod
-                                ? operation.configuration as Record<string, unknown> : undefined}
-                              disabled={editingDisabled} onSubmit={(configuration) => void save(configuration)} />
-                          )}
-                      </div>
-                    ) : <>
-                    <h4 className="mb-3 mt-5 text-sm font-semibold">Choose a method</h4>
-                    {methodsQuery.isPending ? <p className="text-sm text-secondary">Loading methods...</p> :
-                      methodsQuery.isError ? <p className="text-sm text-red-400">Unable to load methods for this app.</p> :
-                      !methodsQuery.data.methods.length ? <p className="text-sm text-secondary">No methods available for this operation type.</p> : (
-                        <List id="app-methods">
-                          {methodsQuery.data.methods.map((method) => (
-                            <ListItem key={method.method} className={selectedMethod === method.method ? '!border-primary !bg-primary/20 !p-0' : '!p-0'}>
-                              <button type="button" disabled={editingDisabled} aria-pressed={selectedMethod === method.method}
-                                className="w-full p-3 text-left" onClick={() => { setSelectedMethod(method.method); setError(''); }}>
-                                <span className="block text-sm font-semibold">{method.ui_name}</span>
-                                <span className="mt-1 block text-xs text-secondary">{method.description}</span>
-                              </button>
-                            </ListItem>
-                          ))}
-                        </List>
-                      )}
-                    </>}
-                  </div>
-                ) : (
-                  <fieldset disabled={editingDisabled} className="min-w-0 disabled:opacity-60">
-                    <AppsList key={selectedType} onSelect={(app) => { setSelectedApp(app.id); setSelectedMethod(null); setError(''); }} />
-                  </fieldset>
-                ) : (
-                  <p className="text-sm text-secondary">Configuration for this operation type is coming soon.</p>
-                )}
-              </>
+                <p className="text-sm text-secondary">{selected.description}</p>
+              </div>
             )}
+            {renderStep()}
           </section>
         </div>
-        <footer className="shrink-0 border-t border-white/15 px-6 py-4">
-          {error ? <p role="alert" className="mb-3 text-sm text-red-400">{error}</p> : null}
-          <div className="flex justify-end gap-3">
-          <Button type="button" variant="neutral" disabled={saveMutation.isPending} onClick={close}>Cancel</Button>
-          <Button type="submit" form="operation-configuration" disabled={!selectedMethod || !appType || !schemaQuery.isSuccess || editingDisabled}>{saveMutation.isPending ? 'Saving...' : 'Save'}</Button>
-          </div>
-        </footer>
       </div>
     </dialog>
   );

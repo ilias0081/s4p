@@ -5,6 +5,7 @@
 @tailwind utilities;
 
 :root {
+  --color-warning: #D97706;
   color: #ffffff;
   background-color: #100320;
   font-family: 'Roboto', sans-serif;

@@ -17,12 +17,25 @@ export async function lockDraftWorkflow(trx: Transaction<DB>, userId: string, wo
   return workflow;
 }
 
-export async function getWorkflowsForUser(userId: string): Promise<Workflow[]> {
+export async function getWorkflowsForUser(userId: string) {
   return db
-    .selectFrom('s4p.workflows')
-    .selectAll()
-    .where('user_id', '=', userId)
-    .orderBy('id', 'asc')
+    .selectFrom('s4p.workflows as workflow')
+    .selectAll('workflow')
+    .select((eb) => eb.exists(
+      eb.selectFrom('s4p.operations as operation')
+        .innerJoin('s4p.apps as app', 'app.id', 'operation.app_id')
+        .select('operation.id')
+        .whereRef('operation.workflow_id', '=', 'workflow.id')
+        .where((operation) => operation.not(operation.exists(
+          operation.selectFrom('s4p.user_integrations as connection')
+            .select('connection.id')
+            .whereRef('connection.integration_id', '=', 'app.integration_id')
+            .where('connection.user_id', '=', userId)
+            .where('connection.needs_reauth', '=', false),
+        ))),
+    ).as('needs_integration_reconnect'))
+    .where('workflow.user_id', '=', userId)
+    .orderBy('workflow.id', 'asc')
     .execute();
 }
 

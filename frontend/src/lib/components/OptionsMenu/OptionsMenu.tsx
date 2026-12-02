@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+
+const itemClasses = 'block w-full rounded-md px-3 py-2 text-left text-sm group-data-[size=small]/options-menu:px-2 group-data-[size=small]/options-menu:py-1 group-data-[size=small]/options-menu:text-xs group-data-[size=large]/options-menu:px-4 group-data-[size=large]/options-menu:py-2.5 group-data-[size=large]/options-menu:text-base';
 
 const menuSizes = {
   small: { trigger: 'h-5 w-4', icon: 'size-3', panel: 'w-24 p-0.5' },
@@ -60,7 +63,11 @@ export function OptionsMenuItem({ danger, ...props }: Omit<ComponentProps<'butto
 }) {
   return (
     <button {...props} type="button"
-      className={`block w-full rounded-md px-3 py-2 text-left text-sm enabled:hover:bg-white/5 disabled:cursor-default disabled:opacity-40 group-data-[size=small]/options-menu:px-2 group-data-[size=small]/options-menu:py-1 group-data-[size=small]/options-menu:text-xs group-data-[size=large]/options-menu:px-4 group-data-[size=large]/options-menu:py-2.5 group-data-[size=large]/options-menu:text-base ${danger ? 'text-red-400' : ''}`}
+      className={`${itemClasses} enabled:hover:bg-white/5 disabled:cursor-default disabled:opacity-40 ${danger ? 'text-red-400' : ''}`}
     />
   );
+}
+
+export function OptionsMenuLink(props: Omit<ComponentProps<typeof Link>, 'className'>) {
+  return <Link {...props} className={`${itemClasses} hover:bg-white/5`} />;
 }

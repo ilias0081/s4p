@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import api from '../../lib/api/api';
+import { showUiError } from '../../lib/api/uiErrors';
 
 export type Integration = {
   id: string;
   name: string;
   ui_name: string | null;
   is_connected: boolean;
+  needs_reauth: boolean;
+  needs_reconnect: boolean;
 };
 
 export type IntegrationsResponse = {
@@ -45,12 +48,16 @@ export const OAUTH_CHANNEL = 'integration_oauth';
 export type OAuthMessage = { code: string } | { error: string };
 
 export async function completeOAuth(code: string): Promise<void> {
-  await api.post('integrations/oauth-callback', {
+  const response = await api.post('integrations/oauth-callback', {
     json: { code },
     // Token exchange, profile lookup, and trigger subscription creation can each take up to 15 seconds.
     timeout: 55_000,
     retry: 0, // Authorization codes are single use.
   });
+  if (response.status === 200) {
+    const { warning } = await response.json<{ warning: string }>();
+    showUiError(warning, 'Integration connected');
+  }
 }
 
 export function useCompleteIntegrationOAuth() {
@@ -58,8 +65,11 @@ export function useCompleteIntegrationOAuth() {
 
   return useMutation({
     mutationFn: completeOAuth,
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['integrations'] });
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['integrations'] }),
+        queryClient.invalidateQueries({ queryKey: ['workflows'] }),
+      ]);
     },
   });
 }
@@ -71,6 +81,7 @@ export function useRemoveIntegration() {
     mutationFn: removeIntegration,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['integrations'] });
+      void queryClient.invalidateQueries({ queryKey: ['workflows'] });
     },
   })
 }

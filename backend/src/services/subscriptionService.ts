@@ -6,6 +6,29 @@ import type { App } from '../lib/App.js';
 import { logger } from '../lib/logger.js';
 import { codedError } from '../lib/utils.js';
 import { loadApp } from './appService.js';
+import { loadIntegration } from './integrationService.js';
+
+export async function unsubscribe(userId: string, subscriptionId: string): Promise<boolean> {
+  const subscription = await db.selectFrom('s4p.user_integration_subscriptions as subscription')
+    .innerJoin('s4p.user_integrations as connection', 'connection.id', 'subscription.user_integration_id')
+    .select(['subscription.provider_subscription_id', 'subscription.expiry', 'connection.integration_id'])
+    .where('subscription.id', '=', subscriptionId).where('connection.user_id', '=', userId)
+    .executeTakeFirst();
+  if (!subscription) return false;
+
+  if (subscription.provider_subscription_id && subscription.expiry > new Date()) {
+    const integration = await loadIntegration(subscription.integration_id);
+    await integration.unsubscribe(userId, subscription.provider_subscription_id);
+  }
+
+  const result = await db.deleteFrom('s4p.user_integration_subscriptions')
+    .where('id', '=', subscriptionId)
+    .where((eb) => subscription.provider_subscription_id === null
+      ? eb('provider_subscription_id', 'is', null)
+      : eb('provider_subscription_id', '=', subscription.provider_subscription_id))
+    .executeTakeFirst();
+  return result.numDeletedRows > 0n;
+}
 
 export async function restoreIntegrationSubscriptions(userId: string, integrationId: string) {
   const triggers = await db.selectFrom('s4p.operations as operation')
@@ -14,6 +37,8 @@ export async function restoreIntegrationSubscriptions(userId: string, integratio
     .select(['app.id as appId', 'operation.app_method as method'])
     .distinct()
     .where('workflow.user_id', '=', userId)
+    .where('workflow.published', '=', true)
+    .where('workflow.active', '=', true)
     .where('app.integration_id', '=', integrationId)
     .where('operation.type', '=', 'trigger')
     .where('operation.previous_operation_id', 'is', null)

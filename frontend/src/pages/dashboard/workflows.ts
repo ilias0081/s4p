@@ -8,6 +8,7 @@ export type Workflow = {
   name: string;
   published: boolean;
   active: boolean;
+  needs_integration_reconnect?: boolean;
   publish_overwrite_workflow_id: string | null;
 };
 
