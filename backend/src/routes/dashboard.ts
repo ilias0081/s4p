@@ -5,6 +5,8 @@ import {
   deleteWorkflow,
   editWorkflow,
   getWorkflows,
+  getManualWorkflowRunProgress,
+  startManualWorkflowRun,
   publishWorkflow,
   setWorkflowActive,
   setWorkflow,
@@ -21,6 +23,8 @@ const dashboardRouter = Router();
 dashboardRouter.get('/workflows', getWorkflows);
 dashboardRouter.post('/workflows', setWorkflow);
 dashboardRouter.post('/workflows/:workflowId/publish', publishWorkflow);
+dashboardRouter.post('/workflows/:workflowId/runs', startManualWorkflowRun);
+dashboardRouter.get('/workflows/:workflowId/runs/:executionId', getManualWorkflowRunProgress);
 dashboardRouter.patch('/workflows/:workflowId/active', setWorkflowActive);
 dashboardRouter.post('/workflows/:workflowId/draft', createEditDraft);
 dashboardRouter.put('/workflows/:workflowId', editWorkflow);

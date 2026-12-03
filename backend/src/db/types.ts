@@ -5,6 +5,14 @@
 
 import type { ColumnType } from "kysely";
 
+export type ArrayType<T> = ArrayTypeImpl<T> extends (infer U)[]
+  ? U[]
+  : ArrayTypeImpl<T>;
+
+export type ArrayTypeImpl<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S[], I[], U[]>
+  : T[];
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -38,6 +46,18 @@ export interface S4pIntegrations {
   id: Generated<string>;
   name: string;
   ui_name: string | null;
+}
+
+export interface S4pOperationExecutions {
+  error_info: Json | null;
+  finished_at: Timestamp;
+  id: string;
+  input: Json | null;
+  operation_id: string;
+  output: Json | null;
+  started_at: Timestamp;
+  status: ArrayType<"error" | "in_progress" | "success">;
+  workflow_execution_id: string;
 }
 
 export interface S4pOperations {
@@ -84,6 +104,15 @@ export interface S4pUsers {
   password: string;
 }
 
+export interface S4pWorkflowExecutions {
+  error_info: Json | null;
+  finished_at: Timestamp;
+  id: string;
+  started_at: Timestamp;
+  status: ArrayType<"error" | "in_progress" | "success">;
+  workflow_id: string;
+}
+
 export interface S4pWorkflows {
   active: Generated<boolean>;
   id: Generated<string>;
@@ -96,9 +125,11 @@ export interface S4pWorkflows {
 export interface DB {
   "s4p.apps": S4pApps;
   "s4p.integrations": S4pIntegrations;
+  "s4p.operation_executions": S4pOperationExecutions;
   "s4p.operations": S4pOperations;
   "s4p.user_integration_subscriptions": S4pUserIntegrationSubscriptions;
   "s4p.user_integrations": S4pUserIntegrations;
   "s4p.users": S4pUsers;
+  "s4p.workflow_executions": S4pWorkflowExecutions;
   "s4p.workflows": S4pWorkflows;
 }

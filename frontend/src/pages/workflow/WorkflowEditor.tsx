@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCreateWorkflowDraft, usePublishWorkflow, useWorkflows } from '../dashboard/workflows';
 import { WorkflowActiveToggle } from '../dashboard/WorkflowActiveToggle';
 import { useWorkflowOperations, type OperationPosition, type Operation } from './operations';
+import { WorkflowRunButton } from './WorkflowRunButton';
 import { OperationsCanvas } from './OperationsCanvas';
 import { OperationModal } from './OperationModal';
 import { Button } from '../../lib/components/Button/Button';
@@ -40,37 +41,46 @@ export function WorkflowEditor() {
 
   return (
     <main className="min-h-screen bg-background text-text">
-      <header className="sticky top-0 z-40 flex items-center gap-4 border-b border-white/15 bg-background/80 px-6 py-4 backdrop-blur-md">
-        <Link to="/dashboard" className="text-lg font-bold tracking-[0.06em] text-text">
-          s4p
-        </Link>
+      <header className="sticky top-0 z-40 flex flex-wrap items-center gap-4 border-b border-white/15 bg-background/80 px-6 py-4 backdrop-blur-md">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <Link to="/dashboard" className="text-lg font-bold tracking-[0.06em] text-text">
+            s4p
+          </Link>
 
-        <button
-          type="button"
-          aria-label="Back"
-          className="rounded-full border border-white/20 px-3 py-1 text-sm hover:bg-white/10"
-          onClick={() => navigate('/dashboard')}
-        >
-          ← Back
-        </button>
+          <button
+            type="button"
+            aria-label="Back"
+            className="rounded-full border border-white/20 px-3 py-1 text-sm hover:bg-white/10"
+            onClick={() => navigate('/dashboard')}
+          >
+            ← Back
+          </button>
 
-        <h1 className="text-lg font-semibold">{workflow?.name ?? 'Workflow'}</h1>
-        {workflow && !published && (
-          <Button type="button" variant="success" size="sm" className="ml-auto"
-            onClick={() => publishModal.current?.showModal(workflow.id)}>
-            Publish
-          </Button>
-        )}
-        {workflow && published && (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <WorkflowActiveToggle workflow={workflow} />
-            <Button type="button" variant="info" size="sm"
-              onClick={() => draftModal.current?.showModal(workflow.id)}>
-              Edit as Draft
-            </Button>
-            <Button type="button" variant="success" size="sm" disabled>Published</Button>
+          <h1 className="truncate text-lg font-semibold">{workflow?.name ?? 'Workflow'}</h1>
+        </div>
+        {workflow && (
+          <div className="order-last basis-full sm:order-none sm:basis-auto">
+            <WorkflowRunButton key={workflow.id} workflowId={workflow.id} canRun={Boolean(operationsQuery.data?.length) && !operationsQuery.isError} />
           </div>
         )}
+        <div className="flex flex-1 justify-end">
+          {workflow && !published && (
+            <Button type="button" variant="success" size="sm"
+              onClick={() => publishModal.current?.showModal(workflow.id)}>
+              Publish
+            </Button>
+          )}
+          {workflow && published && (
+            <div className="flex shrink-0 items-center gap-2">
+              <WorkflowActiveToggle workflow={workflow} />
+              <Button type="button" variant="info" size="sm"
+                onClick={() => draftModal.current?.showModal(workflow.id)}>
+                Edit as Draft
+              </Button>
+              <Button type="button" variant="success" size="sm" disabled>Published</Button>
+            </div>
+          )}
+        </div>
       </header>
       <div className="relative h-[calc(100vh-77px)] min-h-96">
         {operationsQuery.isLoading ? <p className="p-6 text-secondary">Loading operations...</p> :

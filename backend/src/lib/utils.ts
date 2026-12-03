@@ -54,6 +54,10 @@ export function handleError(error: unknown, response: Response): Response | unde
     return response.status(401).json({ error: 'Not authenticated.', code: 'NOT_AUTHENTICATED' });
   }
 
+  if (typedError.code === 'WORKFLOW_NOT_FOUND') {
+    return response.status(404).json({ error: 'Workflow not found.' });
+  }
+
   if (typedError.code === 'INTEGRATION_NOT_FOUND') {
     return response.status(404).json({ error: 'Integration not found.' });
   }

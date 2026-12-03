@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
+import { logger } from '../lib/logger.js';
+import { startWorkflowExecution, waitForWorkflowExecutionProgress } from '../services/workflowExecutionService.js';
 import { getUserId, handleError, validateBody } from '../lib/utils.js';
 import {
   createWorkflow,
@@ -118,5 +120,46 @@ export async function deleteWorkflow(request: Request, response: Response) {
     return response.status(204).send();
   } catch (error) {
     return handleError(error, response) ?? response.status(500).json({ error: 'Unable to delete workflow.' });
+  }
+}
+
+export async function startManualWorkflowRun(request: Request, response: Response) {
+  try {
+    const userId = getUserId(request);
+    const { workflowId } = validateBody(request.params, z.object({ workflowId: z.uuid() }));
+    const { executionId, total, completion } = await startWorkflowExecution(userId, workflowId);
+    void completion.catch((error: unknown) => {
+      const code = error instanceof Error && 'code' in error ? error.code : 'WORKFLOW_RUN_FAILED';
+      logger.error(Object.assign(new Error('Manual workflow execution failed.'), { code, workflowId, executionId }));
+    });
+    return response.status(202).json({ executionId, total });
+  } catch (error) {
+    return handleError(error, response) ?? response.status(500).json({ error: 'Unable to start workflow.' });
+  }
+}
+
+export async function getManualWorkflowRunProgress(request: Request, response: Response) {
+  const disconnected = new AbortController();
+  const onClose = () => disconnected.abort();
+  response.once('close', onClose);
+
+  try {
+    const userId = getUserId(request);
+    const { workflowId, executionId } = validateBody(request.params, z.object({
+      workflowId: z.uuid(),
+      executionId: z.uuid(),
+    }));
+    const { completed } = validateBody(request.query, z.object({
+      completed: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+    }));
+    const progress = await waitForWorkflowExecutionProgress(userId, workflowId, executionId, completed, disconnected.signal);
+    if (disconnected.signal.aborted) return;
+    if (!progress) return response.status(404).json({ error: 'Workflow execution not found.' });
+    return response.set('Cache-Control', 'no-store').status(200).json(progress);
+  } catch (error) {
+    if (disconnected.signal.aborted) return;
+    return handleError(error, response) ?? response.status(500).json({ error: 'Unable to fetch run progress.' });
+  } finally {
+    response.off('close', onClose);
   }
 }
